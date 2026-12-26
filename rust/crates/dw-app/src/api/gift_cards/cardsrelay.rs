@@ -12,7 +12,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
-use super::logo;
+use super::{CardsRelayNetwork, logo};
 use crate::error::AppError;
 
 pub(super) const STAGING: &str = "https://api-staging1.cardsrelay.com/";
@@ -52,6 +52,12 @@ pub(super) enum CrError {
 }
 
 impl CrError {
+    /// CardsRelay takes no payment on the network the order asked for.
+    pub fn refuses_network(&self) -> bool {
+        matches!(self, Self::Declined { code, fields, .. }
+            if code == "VALIDATION_ERROR" && fields.get("network").is_some())
+    }
+
     pub fn into_app(self) -> AppError {
         let fail = |m: &'static str| AppError::invalid_argument(m);
         match self {
@@ -356,6 +362,8 @@ pub(super) struct OrderResponse {
     #[serde(default, deserialize_with = "nullable")]
     pub payment_urls: HashMap<String, String>,
     #[serde(default)]
+    pub network: Option<String>,
+    #[serde(default)]
     pub expires_at: Option<String>,
     #[serde(default)]
     pub refund_address: Option<String>,
@@ -368,8 +376,17 @@ pub(super) struct OrderResponse {
 }
 
 impl OrderResponse {
-    pub fn dash_payment_uri(&self) -> Option<&str> {
-        self.payment_urls.get("DASH.DASH").map(String::as_str)
+    pub fn payment_uri(&self, network: CardsRelayNetwork) -> Option<&str> {
+        let key = match network {
+            CardsRelayNetwork::Core => "DASH.DASH",
+            CardsRelayNetwork::Shielded => "DASH.SHIELDED",
+        };
+        self.payment_urls.get(key).map(String::as_str)
+    }
+
+    /// The order is to be paid on `network`. One that names none is a Core one.
+    pub fn is_on(&self, network: CardsRelayNetwork) -> bool {
+        self.network.as_deref().unwrap_or("core") == network.name()
     }
 
     pub fn states_price(&self) -> bool {
@@ -444,14 +461,18 @@ impl CardsRelay {
         merchant_id: &str,
         cents: u32,
         refund_address: &str,
+        network: CardsRelayNetwork,
     ) -> Result<OrderResponse, CrError> {
-        let body = json!({
+        let mut body = json!({
             "merchantId": merchant_id,
             "fiatCurrency": "USD",
             "cryptoCurrency": "DASH",
             "fiatAmount": super::cents_text(cents),
             "refundAddress": refund_address,
         });
+        if network == CardsRelayNetwork::Shielded {
+            body["network"] = json!(network.name());
+        }
         self.send(Method::POST, &["gift-cards"], Some(access), Some(idempotency_key), Some(body))
             .await
     }
@@ -603,6 +624,26 @@ mod tests {
     }
 
     #[test]
+    fn a_shielded_order_reads_its_network_and_invoice() {
+        let order = |network: &str| -> OrderResponse {
+            serde_json::from_str(&format!(
+                r#"{{"id":"0b8f","status":"unpaid"{network},
+                "paymentUrls":{{"DASH.SHIELDED":"dash:tdash1z?amount=1.2345"}}}}"#
+            ))
+            .unwrap()
+        };
+        let shielded = order(r#","network":"shielded""#);
+        assert!(shielded.is_on(CardsRelayNetwork::Shielded) && !shielded.is_on(CardsRelayNetwork::Core));
+        assert_eq!(shielded.payment_uri(CardsRelayNetwork::Shielded), Some("dash:tdash1z?amount=1.2345"));
+        assert_eq!(shielded.payment_uri(CardsRelayNetwork::Core), None);
+        for core in ["", r#","network":"core""#, r#","network":null"#] {
+            assert!(order(core).is_on(CardsRelayNetwork::Core), "{core}");
+            assert!(!order(core).is_on(CardsRelayNetwork::Shielded), "{core}");
+        }
+        assert!(!order(r#","network":"other""#).is_on(CardsRelayNetwork::Core));
+    }
+
+    #[test]
     fn an_order_reads_its_expiry_and_invoice() {
         let order: OrderResponse = serde_json::from_str(
             r#"{"id":"0b8f","status":"unpaid","paymentCryptoAmount":"1.2345","paymentFiatAmount":"47.50",
@@ -610,7 +651,7 @@ mod tests {
             "expiresAt":"2026-11-18T15:30:00Z","refundAddress":"yXXX"}"#,
         )
         .unwrap();
-        assert_eq!(order.dash_payment_uri(), Some("dash:yXXX?amount=1.2345"));
+        assert_eq!(order.payment_uri(CardsRelayNetwork::Core), Some("dash:yXXX?amount=1.2345"));
         assert_eq!(order.expires_at_secs(), Some(1_795_015_800));
         assert_eq!(order.savings, Some(500));
     }

@@ -67,7 +67,14 @@ fn the_register_quote_waits_for_the_move_lock() {
     let grant = w.f.grant(2 * DASH);
     let (moved, quoted) = w
         .call(move |net, s, wallet, id| async move {
-            let moving = move_to_core(&*net, &s, &wallet, id, (one, &to, None), &grant);
+            let moving = move_to_core(
+                &*net,
+                &s,
+                &wallet,
+                id,
+                (one, (&to, crate::platform::MovePurpose::Own), None),
+                &grant,
+            );
             let quoting = async {
                 net.read_entered.notified().await;
                 let quote = register_quote(&*net, &s, &wallet, id, FUNDING);
@@ -685,7 +692,8 @@ impl World {
             None => WithdrawAmount::All,
         };
         self.call(move |net, s, w, id| async move {
-            let ask = (amount, to.as_str(), exit_of.as_deref());
+            let to = (to.as_str(), crate::platform::MovePurpose::Own);
+            let ask = (amount, to, exit_of.as_deref());
             move_to_core(&*net, &s, &w, id, ask, &grant).await
         })
     }

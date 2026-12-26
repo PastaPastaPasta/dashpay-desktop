@@ -103,6 +103,7 @@ use super::errors::{PlatformError, ShieldedError};
 use super::flows::{BudgetPurpose, FlowKind};
 use super::incoming::{HandedStep, MovePurchase, PurchaseLink};
 use super::lease::{Lease, LeaseError};
+use super::payment_sync::MovePurpose;
 use super::registration::grant_cap;
 use super::registration_flow::CREDITS_PER_DUFF;
 use super::shielded::{
@@ -173,9 +174,9 @@ impl ShieldedMoveTo {
         }
     }
 
-    fn quoting(self) -> Quoting<'static> {
+    fn quoting(self, purpose: MovePurpose) -> Quoting<'static> {
         match self {
-            Self::Core => Quoting::Withdraw,
+            Self::Core => Quoting::Withdraw(Some(purpose)),
             Self::Platform => Quoting::Unshield,
         }
     }
@@ -1733,10 +1734,19 @@ async fn run(
     lib: &impl ShieldedLib,
     current: Current,
     grant: String,
+    purpose: MovePurpose,
 ) -> Result<Ran, ShieldedError> {
     let mut held: Option<Lease> = None;
     let vault_grant = session.lease_for(&wallet, &grant).is_none();
-    let ran = run_steps(session, wallet, lib, current, grant.clone(), &mut held).await;
+    let ran = run_steps(
+        session,
+        wallet,
+        lib,
+        (current, purpose),
+        grant.clone(),
+        &mut held,
+    )
+    .await;
     if let Some(lease) = held {
         let unsent = ran.as_ref().ok().map(|r| unsent(&r.record));
         give_back(
@@ -1786,7 +1796,7 @@ async fn run_steps(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
     lib: &impl ShieldedLib,
-    mut current: Current,
+    (mut current, purpose): (Current, MovePurpose),
     grant: String,
     held: &mut Option<Lease>,
 ) -> Result<Ran, ShieldedError> {
@@ -1893,11 +1903,14 @@ async fn run_steps(
                 _ => Err(ShieldedError::CoinsChanged),
             }
         };
+        // Asked with the first transition alone: a move cut after it would leave
+        // the payment short even once the sync runs again.
+        let purpose = if first { purpose } else { MovePurpose::Own };
         let armed = pool::arm_checked(
             session,
             wallet,
             lib,
-            (step.credits, record.to.quoting()),
+            (step.credits, record.to.quoting(purpose)),
             &grant,
             FlowKind::ShieldedSpend,
             Some((step.account, check)),
@@ -2167,18 +2180,27 @@ pub(crate) async fn start(
     (to, purchase): (ShieldedMoveTo, Option<MovePurchase>),
     credits: u64,
     grant: &str,
-    confirmed: bool,
+    (confirmed, purpose): (bool, MovePurpose),
 ) -> Result<ShieldedMoveOutcome, ShieldedError> {
+    if to == ShieldedMoveTo::Core {
+        session.check_move(purpose)?;
+    }
     pool::unhooked(lib).await?;
     let ceiling = grant_ceiling(session, wallet, grant).await;
     let (quote, steps) = move_plan(lib, to, credits, ceiling).await?;
     if steps.len() <= 1 {
         return match to {
             ShieldedMoveTo::Core => {
-                let own = (None, purchase);
-                let (o, fee) =
-                    pool::unshield_fee(session, wallet, lib, credits, own, grant, confirmed)
-                        .await?;
+                let (o, fee) = pool::unshield_fee(
+                    session,
+                    wallet,
+                    lib,
+                    credits,
+                    (None, purchase),
+                    grant,
+                    (confirmed, purpose),
+                )
+                .await?;
                 Ok(from_spend(to, &quote, fee, o))
             }
             ShieldedMoveTo::Platform => {
@@ -2234,6 +2256,7 @@ pub(crate) async fn start(
         lib,
         Current::Fresh(record),
         grant.to_owned(),
+        purpose,
     )
     .await?;
     outcome(lib, ran).await
@@ -2293,6 +2316,7 @@ pub(crate) async fn finish(
         lib,
         Current::Stored(stored),
         grant.to_owned(),
+        MovePurpose::Own,
     )
     .await?;
     outcome(lib, ran).await
@@ -2632,6 +2656,7 @@ pub(crate) mod plan_tests {
             lib,
             Current::Stored(stored),
             grant.to_owned(),
+            MovePurpose::Own,
         )
         .await?;
         Ok(ran.record)

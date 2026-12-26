@@ -1109,7 +1109,7 @@ impl NetworkSession {
         recipient: &str,
         amount_duffs: u64,
     ) -> Result<super::PaymentTerms, EngineError> {
-        self.address_terms(wallet, recipient.trim(), amount_duffs, false)
+        self.address_terms(wallet, recipient.trim(), amount_duffs, None)
     }
 
     /// Records a new route before step 1 is handed off; refused while

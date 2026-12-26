@@ -155,6 +155,7 @@ describe("Coin Selection's Tree mode rows", () => {
     isCoinbase: false,
     coinjoinDenominated: false,
     coinjoinRounds: null,
+    coinjoinAccount: false,
     spendable: true,
     excluded: null,
     pendingUnproven: false,

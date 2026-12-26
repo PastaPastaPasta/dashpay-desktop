@@ -520,9 +520,15 @@ fn shielded_metadata_locked_dispatch_keeps_commitments_and_hydrates_on_unlock() 
 /// The library keeps Activity rows in memory only, and after a restart a
 /// failed dispatched spend's row is rebuilt from its staging record. So a
 /// spend the journal settles not executed keeps the record: its amount and
-/// fee, never a recipient or memo.
+/// fee, never a recipient or memo. A sync pass settles it, or a failed
+/// invoice payment does at once, and either frees its invoice.
 #[test]
 fn a_spend_settled_not_executed_keeps_its_staged_amount_and_fee() {
+    settled_not_executed(false);
+    settled_not_executed(true);
+}
+
+fn settled_not_executed(at_once: bool) {
     let h = Hooked::new();
     let payload = h.staged(1, &[1, 2]);
     let key = pool::dispatch_activity_key(payload.st_hash);
@@ -548,7 +554,22 @@ fn a_spend_settled_not_executed_keeps_its_staged_amount_and_fee() {
             .save_activity(subwallet, &pending)
             .unwrap();
     });
+    let paying = h.paying(Duration::from_secs(600));
     assert_eq!(h.dispatch(payload), Ok(()));
+    drop(paying);
+    let settle = || {
+        let (session, wallet) = (Arc::clone(&h.f.session), h.f.wallet);
+        let coordinator = Arc::clone(&h.coordinator);
+        h.f.engine.block_on(async move {
+            if at_once {
+                super::super::shielded_invoice::settle_failed(&session, wallet, INVOICE).await;
+            } else {
+                pool::settle_outcomes(&session, &coordinator, wallet).await;
+            }
+        });
+    };
+    settle();
+    assert!(h.paid().is_some(), "a pending send still pays its invoice");
 
     let (coordinator, failed) = (
         Arc::clone(&h.coordinator),
@@ -562,15 +583,13 @@ fn a_spend_settled_not_executed_keeps_its_staged_amount_and_fee() {
         store.clear_redrive(subwallet, &[1; 32]).unwrap();
         store.save_activity(subwallet, &failed).unwrap();
     });
-    let (session, coordinator, wallet) = (
-        Arc::clone(&h.f.session),
-        Arc::clone(&h.coordinator),
-        h.f.wallet,
-    );
-    h.f.engine.block_on(async move {
-        pool::settle_outcomes(&session, &coordinator, wallet).await;
-    });
+    settle();
     assert_eq!(h.artifact(1).unwrap().status, ArtifactStatus::NotExecuted);
+    assert_eq!(
+        h.paid(),
+        None,
+        "the invoice of a send that never left is payable"
+    );
     let staged = h
         .setting(key.clone())
         .expect("the failed row is rebuilt from it after a restart");
@@ -807,6 +826,122 @@ fn h1_writes_the_artifact_before_returning_ok() {
     assert!(h.dispatch(unwritten).is_err());
     h.f.session.leases.journal.set(journal);
     assert_eq!(h.artifact(2), None);
+}
+
+/// The invoice the wallet's running send pays, as [`pool::send`] sets it.
+const INVOICE: [u8; 32] = [0x1c; 32];
+
+impl Hooked {
+    fn paying(&self, left: Duration) -> super::super::shielded_invoice::InvoiceSlot<'_> {
+        super::super::shielded_invoice::InvoiceSlot::set(
+            &self.f.session,
+            self.f.wallet,
+            super::super::ShieldedInvoice {
+                key: INVOICE,
+                deadline: tokio::time::Instant::now() + left,
+            },
+        )
+    }
+
+    fn paid(&self) -> Option<String> {
+        let s = Arc::clone(&self.f.session);
+        (self.f.engine).block_on(async move {
+            let one = s.invoice_payment(INVOICE).await.unwrap();
+            let batch = s.invoice_payments(&[INVOICE]).await.unwrap();
+            assert_eq!(batch.get(&INVOICE), one.as_ref());
+            one
+        })
+    }
+
+    fn settle(&self, n: u8, status: ArtifactStatus) {
+        let (s, wallet, hash) = (Arc::clone(&self.f.session), self.f.wallet, self.st_hash(n));
+        (self.f.engine)
+            .block_on(async move {
+                (s.leases)
+                    .settle_shielded_artifact(wallet, hash, status, None, false)
+                    .await
+            })
+            .unwrap();
+    }
+}
+
+/// An invoice paid from Shielded is bound to its transition before the
+/// transition can leave, takes no second payment while the first may still go
+/// through, and is payable again only once the first is proved not executed.
+#[test]
+fn an_invoice_takes_one_shielded_payment() {
+    let h = Hooked::new();
+    let first = h.staged(1, &[1]);
+    let second = h.staged(2, &[2]);
+    let slot = h.paying(Duration::from_secs(600));
+    assert_eq!(h.paid(), None);
+    assert_eq!(h.dispatch(first), Ok(()));
+    assert_eq!(h.paid(), Some(hex::encode(h.st_hash(1))));
+    let refused = h.dispatch(second).unwrap_err();
+    assert!(refused.contains("already has a payment"), "{refused}");
+    assert_eq!(h.artifact(2), None);
+    assert_eq!(h.paid(), Some(hex::encode(h.st_hash(1))));
+
+    h.settle(1, ArtifactStatus::Unresolved { unrecorded: false });
+    assert_eq!(
+        h.paid(),
+        Some(hex::encode(h.st_hash(1))),
+        "it may still go through"
+    );
+    h.settle(1, ArtifactStatus::NotExecuted);
+    assert_eq!(h.paid(), None);
+    assert_eq!(h.dispatch(h.staged(3, &[3])), Ok(()));
+    assert_eq!(h.paid(), Some(hex::encode(h.st_hash(3))));
+    drop(slot);
+
+    // A send that pays no invoice binds none.
+    assert_eq!(h.dispatch(h.staged(4, &[4])), Ok(()));
+    assert_eq!(h.paid(), Some(hex::encode(h.st_hash(3))));
+}
+
+/// A payment the hook refuses leaves the invoice payable: past its quote, and
+/// when its artifact is not written.
+#[test]
+fn a_refused_shielded_payment_leaves_its_invoice_payable() {
+    let h = Hooked::new();
+    let late = h.staged(1, &[1]);
+    let slot = h.paying(Duration::ZERO);
+    let refused = h.dispatch(late).unwrap_err();
+    assert!(refused.contains("quote closed"), "{refused}");
+    assert_eq!((h.artifact(1), h.paid()), (None, None));
+    drop(slot);
+
+    let _slot = h.paying(Duration::from_secs(600));
+    let unwritten = h.staged(2, &[2]);
+    h.f.session
+        .leases
+        .fail_artifact_write
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(h.dispatch(unwritten).is_err());
+    assert_eq!((h.artifact(2), h.paid()), (None, None));
+}
+
+/// A binding whose transition this journal does not know (a wallet restored
+/// on another computer) counts as paid.
+#[test]
+fn an_unknown_shielded_payment_counts_as_paid() {
+    let h = Hooked::new();
+    let hash = "ab".repeat(32);
+    let bound = format!("shielded:{hash}");
+    let s = Arc::clone(&h.f.session);
+    (h.f.engine)
+        .block_on(async move {
+            s.appdb_op(move |db| {
+                db.set_setting_durable(
+                    crate::send::INVOICE_SCOPE,
+                    &hex::encode(INVOICE),
+                    Some(&bound),
+                )
+            })
+            .await
+        })
+        .unwrap();
+    assert_eq!(h.paid(), Some(hash));
 }
 
 /// Platform's anchors as the hook reads them: `None`, the read fails.
@@ -1790,8 +1925,16 @@ fn every_spend_through_the_library_is_unavailable_while_key_set_spends_are_off()
                         .await)
                             .map(|_| ())
                     }
-                    "withdraw" => (pool::unshield(&s, wallet, &lib, NOTE, None, "unknown", false)
-                        .await)
+                    "withdraw" => (pool::unshield(
+                        &s,
+                        wallet,
+                        &lib,
+                        NOTE,
+                        None,
+                        "unknown",
+                        (false, crate::platform::MovePurpose::Own),
+                    )
+                    .await)
                         .map(|_| ()),
                     _ => {
                         (pool::unshield_to_platform(&s, wallet, &lib, NOTE, None, "unknown", false)
@@ -5138,6 +5281,7 @@ fn a_collected_tip_is_a_receipt_in_main_history() {
             crate::platform::ShieldedSendOptions {
                 confirm_unrecorded: true,
                 tip: Some(super::username_payee()),
+                invoice: None,
             },
         )
         .await;

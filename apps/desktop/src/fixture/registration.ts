@@ -127,7 +127,11 @@ export function existingNameQuote(dp: DashPayWorld, request: RegistrationRequest
 export const NETWORK_NAMES: Record<string, NameAvailability> = {
   b0b: { kind: "taken", owner: IDENTITY.bob },
   "ma11ory": { kind: "taken", owner: IDENTITY.mallory },
-  car01: { kind: "contestOpen", endsAt: secs(FIXTURE_NOW) + 5 * 24 * 3600, contenders: 2 },
+  car01: { kind: "contestOpen", endsAt: secs(FIXTURE_NOW) + 5 * 24 * 3600, contenders: 2, joinable: true },
+  // A vote that takes no one new any more, one that is over, and one whose end could not be read.
+  n1na: { kind: "contestOpen", endsAt: secs(FIXTURE_NOW) + 5 * 24 * 3600, contenders: 2, joinable: false },
+  peggy: { kind: "contestOpen", endsAt: null, contenders: 1, joinable: false },
+  "0scar": { kind: "contestOpen", endsAt: null, contenders: 1, joinable: null },
   "sat0sh1": { kind: "locked" },
   // A plain name taken, for the instant username's form (DP1-09 D4 reversed).
   a11ce3: { kind: "taken", owner: IDENTITY.mallory },
@@ -187,11 +191,28 @@ function validLabel(label: string): UsernameCheck {
 function availability(dp: DashPayWorld, label: string, network: NetworkKind = "testnet"): NameAvailability {
   const check = checkUsername(label);
   if (!check.valid) return { kind: "invalid", rules: check.rules.filter((r) => !r.passed).map((r) => r.rule) };
+  const own = dp.status;
+  if (own.kind === "contestPending" && homographSafe(own.label) === check.normalized) return { kind: "contestOpen", endsAt: own.endsAt, contenders: 1, joinable: true };
+  if (dp.blockedNames?.includes(check.normalized)) return { kind: "locked" };
+  if (dp.closedVotes?.includes(check.normalized)) return { kind: "contestOpen", endsAt: null, contenders: 1, joinable: false };
+  const closes = dp.openVotes?.[check.normalized];
+  if (closes !== undefined) return { kind: "contestOpen", endsAt: closes + (network === "mainnet" ? 7 * 86_400 + 3_600 : 45 * 60 + 600), contenders: 1, joinable: Date.now() / 1000 < closes };
   const known = NETWORK_NAMES[check.normalized];
   if (known) return known;
   const owner = dp.directory.find((u) => homographSafe(u.username) === check.normalized);
   if (owner) return { kind: "taken", owner: owner.identity };
   return { kind: "available", contested: check.contested, votePollMs: check.contested ? (network === "mainnet" ? 1_209_600_000 : 5_400_000) : null };
+}
+
+/** registration_flow.rs `check_vote_open`: a voted name that nobody new gets, or whose vote could not
+ * be read, is refused before anything is written or paid. */
+function checkVoteOpen(dp: DashPayWorld, label: string, network: NetworkKind) {
+  if (!checkUsername(label).contested) return;
+  const known: NameAvailability = dp.searchOffline ? { kind: "unknown" } : availability(dp, label, network);
+  if (known.kind === "taken") throw fail("name.taken", "another identity holds the label");
+  if (known.kind === "locked") throw fail("name.locked", "name locked");
+  if (known.kind === "unknown" || (known.kind === "contestOpen" && known.joinable === null)) throw fail("platform.unavailable", "fixture: the vote was not read");
+  if (known.kind === "contestOpen" && !known.joinable) throw fail("name.contest_open", "username contest open");
 }
 
 function rememberRegisteredName(dp: DashPayWorld, identity: string, username: string) {
@@ -343,7 +364,7 @@ function shieldedDenomination(credits: bigint): bigint {
 /** A Shielded-funded quote (registration.rs `shielded_plan`): nothing in duffs; the grant is the
  * denomination, which pays the names too. */
 export function shieldedQuote(label: string, s: ShieldedWorld | null | undefined, temporaryLabel: string | null = null): RegistrationQuote {
-  if (s?.quoteFails) throw fail("platform.unavailable", "the Shielded balance could not be read");
+  if (s?.quoteFails || s?.closed) throw fail("platform.unavailable", "the Shielded balance could not be read");
   const { contested, credits } = newNamesCost(label, temporaryLabel);
   const readiness = shieldedReadiness(s, shieldedDenomination(credits));
   const denomination = readiness.denomination === null ? 0n : BigInt(readiness.denomination);
@@ -606,6 +627,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
     const dp = d.dashpay(world, walletId);
     checkRegistration(request);
     if (request.identityOnly && dp.identities.length) throw invalid("this wallet already has an identity");
+    checkVoteOpen(dp, request.label, world.launch.network.kind);
     if (request.funding.kind === "invitation") return startClaim(ctx, walletId, request, grantId);
     if (request.funding.kind === "faucetAssetLock") throw fail("platform.feature_off", "faucet", { kind: "feature", feature: "faucet" });
     if (request.funding.kind === "existingIdentity") {
@@ -942,8 +964,11 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
       const known = availability(dp, label, ctx.world.launch.network.kind);
       if (known.kind === "taken" && known.owner === identity) return { kind: "registered" };
       if (known.kind === "taken") throw fail("name.taken", "another identity holds the label");
-      if (known.kind === "contestOpen") throw fail("name.contest_open", "a contest for the name is open");
       if (known.kind === "locked") throw fail("name.locked", "name locked");
+      checkVoteOpen(dp, label, ctx.world.launch.network.kind);
+      // names.rs `registration_step`: a contest the identity is in is answered, at no charge.
+      if (dp.status.kind === "contestPending" && dp.status.identity === identity && homographSafe(dp.status.label) === check.normalized)
+        return { kind: "contestStarted", endsAt: dp.status.endsAt };
       const me = dp.identities.find((i) => i.identity === identity)!;
       const cost = registerNameCredits(label);
       if (BigInt(me.balance ?? "0") < cost)
@@ -1157,12 +1182,13 @@ export function advance(ctx: Ctx, walletId: string, draft: string, d: Pick<Regis
 }
 
 /** `draft`'s run fails in its phase (a test's `failRegistration`): `retryable` keeps the row for
- * Continue; a name refusal (`name.*`) ends it `done` with `nameFailure`, the identity kept. */
+ * Continue; a name refusal (`name.*`) of a paid row ends it `done` with `nameFailure`, the identity
+ * kept, and stops one not paid yet. */
 export function failRun(ctx: Ctx, walletId: string, draft: string, code: string, retryable: boolean, d: Pick<RegistrationDeps, "dashpay" | "setLease">): boolean {
   const dp = d.dashpay(ctx.world, walletId);
   const row = dp.registrations.find((r) => r.draft === draft);
   if (!row || finished(row)) return false;
-  if (code.startsWith("name.") || (row.identity && code === "platform.insufficient_credits")) {
+  if ((code.startsWith("name.") && (row.fundsCommitted || row.identity !== null)) || (row.identity && code === "platform.insufficient_credits")) {
     Object.assign(row, { nameFailure: code });
     end(ctx, walletId, dp, row, d);
     if (row.identity) dp.status = { kind: "ready", main: row.identity };

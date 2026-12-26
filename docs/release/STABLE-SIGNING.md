@@ -37,7 +37,8 @@ daily [settings check](../../.github/workflows/settings-drift.yml) reports such 
 should work with accounts that cannot administer this repository.
 
 **To hold a release**, open an issue labelled `release-hold`. Signing is refused until it is closed, and so is making a
-pre-release Latest.
+pre-release Latest. The daily candidate stops too: tag one by hand if it must carry the fix ([`ci.md`](../ci.md), "The
+daily candidate").
 
 ## What the approver checks
 

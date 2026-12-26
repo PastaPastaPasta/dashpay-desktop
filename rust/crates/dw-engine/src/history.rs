@@ -1788,6 +1788,10 @@ pub(crate) fn proven_final(
 
 #[derive(Debug, Default)]
 pub(crate) struct WalletHistory {
+    /// Monotonic revision of the wallet's transaction and ownership history.
+    /// CoinJoin's compact rounds projection uses this to avoid stale reuse
+    /// when a change does not move the aggregate balance.
+    pub(crate) revision: u64,
     pub txs: HashMap<Txid, TxEntry>,
     /// The transactions this app dropped as ones that can never confirm,
     /// from their `dropped:` marks and as each drop runs.
@@ -1956,6 +1960,10 @@ struct ForkRemovedSpend {
 }
 
 impl WalletHistory {
+    fn bump_revision(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+    }
+
     pub(crate) fn invalid_mark(&self, txid: &Txid) -> Option<DropCause> {
         let cause = self.drops.get(txid)?.cause;
         matches!(cause, DropCause::InvalidClaim | DropCause::InvalidSource).then_some(cause)
@@ -2118,6 +2126,7 @@ impl WalletHistory {
 
     /// Drops a transaction upstream deleted, seen or kept out of sight.
     pub fn forget(&mut self, txid: &Txid) {
+        self.bump_revision();
         self.txs.remove(txid);
         self.drops.remove(txid);
         self.defeats.remove(txid);
@@ -2155,6 +2164,7 @@ impl WalletHistory {
     /// new; a contact's record ([`is_wallets`]) is skipped (false), a
     /// ProRegTx among them kept out of sight for its collateral only.
     pub fn upsert(&mut self, record: &TransactionRecord, seen_at: Option<u64>) -> bool {
+        self.bump_revision();
         if !is_wallets(record) {
             self.hide_registration(record);
             return false;
@@ -2205,6 +2215,7 @@ impl WalletHistory {
     /// Marks the transactions the app database holds abandoned: gone from
     /// wallet.sqlite, they are kept there so the history still shows them.
     pub fn mark_abandoned(&mut self, abandoned: &[(Txid, Transaction)]) {
+        self.bump_revision();
         for (txid, tx) in abandoned {
             self.txs
                 .entry(*txid)
@@ -2245,6 +2256,7 @@ impl WalletHistory {
         stored: &HashSet<Txid>,
         network: Network,
     ) {
+        self.bump_revision();
         for (txid, mark) in sent {
             if self.swept.contains(txid) {
                 continue;
@@ -2304,13 +2316,12 @@ impl WalletHistory {
         if self.held_defeat(txid) {
             return false;
         }
-        match self.txs.get_mut(txid) {
-            Some(e) if !e.instant_locked => {
-                e.instant_locked = true;
-                true
-            }
-            _ => false,
+        if !self.txs.get(txid).is_some_and(|e| !e.instant_locked) {
+            return false;
         }
+        self.bump_revision();
+        self.txs.get_mut(txid).unwrap().instant_locked = true;
+        true
     }
 
     /// An abandoned payment a ChainLock beat stays unlocked out of a block
@@ -2355,6 +2366,7 @@ impl WalletHistory {
         entry.instant_locked = true;
         entry.abandoned = false;
         self.txs.insert(txid, entry);
+        self.bump_revision();
         self.own_outputs.insert(txid, own_outputs);
         self.fork_kept_locks.insert(txid);
         true
@@ -2515,16 +2527,15 @@ impl WalletHistory {
 
     /// Upgrades a transaction in a block to ChainLocked.
     pub fn set_chain_locked(&mut self, txid: &Txid) -> bool {
-        match self.txs.get_mut(txid) {
-            Some(e) => match &e.context {
-                TransactionContext::InBlock(info) => {
-                    e.context = TransactionContext::InChainLockedBlock(*info);
-                    true
-                }
-                _ => false,
-            },
-            None => false,
-        }
+        let Some(info) = self.txs.get(txid).and_then(|e| match e.context {
+            TransactionContext::InBlock(info) => Some(info),
+            _ => None,
+        }) else {
+            return false;
+        };
+        self.bump_revision();
+        self.txs.get_mut(txid).unwrap().context = TransactionContext::InChainLockedBlock(info);
+        true
     }
 }
 
@@ -2729,6 +2740,15 @@ impl HistoryStore {
         r
     }
 
+    /// The latest transaction-history revision for `wallet`.
+    pub(crate) fn revision(&self, wallet: &WalletId) -> u64 {
+        self.wallets
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(wallet)
+            .map_or(0, |h| h.revision)
+    }
+
     /// Hold history and lock evidence in the same order as `note_instant_lock`,
     /// so a truncation cannot see a record before its buffered match.
     pub(crate) fn with_wallet_records<R>(
@@ -2754,6 +2774,7 @@ impl HistoryStore {
         let mut wallets = self.wallets.write().unwrap_or_else(|p| p.into_inner());
         let locks = self.early_locks.read().unwrap_or_else(|p| p.into_inner());
         let history = wallets.entry(wallet).or_default();
+        history.bump_revision();
         for txid in removed {
             if let Some(inputs) = locks.inputs.get(txid)
                 && (history.txs.contains_key(txid)
@@ -2863,6 +2884,20 @@ impl HistoryStore {
         match map.get(wallet) {
             Some(h) => f(&h.txs),
             None => f(&HashMap::new()),
+        }
+    }
+
+    /// Runs `f` over one wallet's entries under the store's read lock and
+    /// returns the revision that was observed with them.
+    pub fn read_with_revision<R>(
+        &self,
+        wallet: &WalletId,
+        f: impl FnOnce(&HashMap<Txid, TxEntry>) -> R,
+    ) -> (R, u64) {
+        let map = self.wallets.read().unwrap_or_else(|p| p.into_inner());
+        match map.get(wallet) {
+            Some(h) => (f(&h.txs), h.revision),
+            None => (f(&HashMap::new()), 0),
         }
     }
 
@@ -4221,6 +4256,7 @@ impl HistoryStore {
     pub(crate) fn hold_funding(&self, wallet: WalletId, txid: Txid) {
         use key_wallet::transaction_checking::BlockInfo;
         self.with_wallet(wallet, |h| {
+            h.bump_revision();
             h.txs.entry(txid).or_insert_with(|| TxEntry {
                 tx: Transaction {
                     version: 2,

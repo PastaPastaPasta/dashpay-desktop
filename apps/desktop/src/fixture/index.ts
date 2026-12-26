@@ -12,7 +12,7 @@ import { agreeToServices } from "../services/agreed";
 import { grantActivity } from "../tools/grant";
 import { emit } from "@tauri-apps/api/event";
 import { COMMANDS, ENGINE_EVENT, LOCKED_COMMANDS, SHELL_EVENT, type AppError, type AppEvent, type CommandName, type ShellEvent } from "../api/generated/commands";
-import type { ConnectStep, ConnectStepStatus, LinkRoute, MoveProgressStatus, MoveStage, MoveToCoreOutcome, PlatformFundOutcome, ShieldOutcome, ShieldedMoveOutcome, ShieldedSpendOutcome, ShellCommand, ThemeName, NetworkKind, UpdatePhase } from "../api/generated/types";
+import type { ConnectStep, PaymentSyncName, ConnectStepStatus, LinkRoute, MoveProgressStatus, MoveStage, MoveToCoreOutcome, PlatformFundOutcome, ShieldOutcome, ShieldedMoveOutcome, ShieldedSpendOutcome, ShellCommand, ThemeName, NetworkKind, UpdatePhase } from "../api/generated/types";
 import { NOT_PRIVATE_REASONS, type NotPrivateReason } from "../api/storeOpen";
 import { startingPhase, UPDATE_FAULTS, type UpdateFault, type UpdatesWorld } from "./updates";
 import {
@@ -74,6 +74,9 @@ export interface FixtureOptions {
   servicesUnasked?: boolean;
   /** `giftCards=on`: the CTX gift cards already turned on for the scenario's network. */
   giftCards?: boolean;
+  /** `paymentSync=starting|checking|stopped|unread`: payments that move Dash to the Dash wallet first are refused, or the
+   * question goes unanswered. */
+  paymentSync?: PaymentSyncName | "unread";
   /** `offline=1`: SPV runs with no peers and has made no progress for a while (airplane mode). */
   offline?: boolean;
   /** `replacedVault=N` (1–9): N copies of earlier vaults a recovery left stay beside the vault. */
@@ -366,6 +369,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
     world.networkForced = true;
   }
   if (!carried && opts.replacedVault) world.lock = { ...world.lock, replacedVaultCopies: opts.replacedVault };
+  if (!carried && opts.paymentSync) world.paymentSync = opts.paymentSync;
   if (!carried && opts.offline) world.sync = { ...world.sync, running: true, connectedPeers: 0, caughtUp: false, secondsSinceProgress: 90 };
   if (!carried && opts.giftCards) world.settings.ui = { ...world.settings.ui, ctxGiftCardsNetworks: [world.launch.network.dirName] };
   const dataDir = `${FIXTURE_DATA_DIR}/${world.launch.network.dirName}`;
@@ -685,6 +689,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     servicesUnasked,
     giftCards: p.get("giftCards") === "on" || undefined,
     offline: p.get("offline") === "1" || undefined,
+    paymentSync: oneOf(p, "paymentSync", ["ready", "starting", "checking", "stopped", "unread"] as const),
     replacedVault: p.has("replacedVault") ? Math.max(0, Math.min(9, Math.trunc(Number(p.get("replacedVault"))) || 0)) || undefined : undefined,
   };
 

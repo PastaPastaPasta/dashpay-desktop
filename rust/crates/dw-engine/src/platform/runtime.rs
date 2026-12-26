@@ -183,6 +183,9 @@ pub(crate) struct PlatformRuntime {
     pub(super) supervisor: Mutex<Option<Supervisor>>,
     /// Orders `start_spv`, `stop_spv` and `reset_chain_data`.
     pub(crate) lifecycle: tokio::sync::Mutex<()>,
+    /// Tests: the state [`NetworkSession::spv_state`] answers with.
+    #[cfg(test)]
+    pub(crate) spv_state_in_tests: std::sync::Mutex<Option<SpvState>>,
     startup: RwLock<HashMap<WalletId, DashPayStartup>>,
     /// Wallets whose last bring-up ended before SPV could verify Platform
     /// (strict trust): masternode sync runs them again (`supervise`).
@@ -255,6 +258,10 @@ pub(crate) struct PlatformRuntime {
     /// Tests: `bounded_read::READ_BUDGET` while `None`.
     #[cfg(test)]
     pub(crate) read_budget: Mutex<Option<Duration>>,
+    /// Tests: how each username registration was asked for
+    /// (`names::DashPay::register`).
+    #[cfg(test)]
+    pub(super) name_calls: Mutex<Vec<super::names::NameCall>>,
     /// A test's pause of the next shielded pass, after its admission and
     /// before the library's pass (`shielded_pool::guarded_pass`).
     #[cfg(test)]
@@ -377,6 +384,10 @@ pub(crate) struct PlatformRuntime {
     /// (`shielded_pool::UnshieldIntent`).
     pub(crate) unshield_intents:
         std::sync::Mutex<std::collections::HashMap<WalletId, super::shielded_pool::UnshieldIntent>>,
+    /// The invoice each wallet's shielded send about to sign pays
+    /// (`shielded_invoice::InvoiceSlot`).
+    pub(crate) invoice_intents:
+        std::sync::Mutex<std::collections::HashMap<WalletId, super::shielded::ShieldedInvoice>>,
     /// The gift card payment each wallet's withdrawal about to sign is for
     /// (`incoming::PurchaseSlot`).
     pub(crate) purchase_intents:
@@ -725,6 +736,8 @@ impl PlatformRuntime {
             funds_off_in_tests: AtomicBool::new(false),
             supervisor: Mutex::new(None),
             lifecycle: tokio::sync::Mutex::new(()),
+            #[cfg(test)]
+            spv_state_in_tests: std::sync::Mutex::new(None),
             startup: RwLock::new(HashMap::new()),
             looked_unverifiable: Mutex::default(),
             hub,
@@ -757,6 +770,8 @@ impl PlatformRuntime {
             token_adds: Default::default(),
             #[cfg(test)]
             read_budget: Mutex::new(None),
+            #[cfg(test)]
+            name_calls: Mutex::default(),
             #[cfg(test)]
             pass_pause: Mutex::new(None),
             #[cfg(test)]
@@ -804,6 +819,7 @@ impl PlatformRuntime {
             fund_holds: Arc::default(),
             shielded_payees: std::sync::Mutex::default(),
             unshield_intents: std::sync::Mutex::default(),
+            invoice_intents: std::sync::Mutex::default(),
             purchase_intents: std::sync::Mutex::default(),
             shielded_dispatching: std::sync::Mutex::default(),
             registration_intents: std::sync::Mutex::default(),
@@ -1494,6 +1510,10 @@ impl NetworkSession {
     }
 
     pub(crate) fn platform_spv_state(&self, manager: &Manager) -> SpvState {
+        #[cfg(test)]
+        if let Some(state) = *guard(&self.platform.spv_state_in_tests) {
+            return state;
+        }
         self.platform.spv_state(manager.spv().is_started())
     }
 

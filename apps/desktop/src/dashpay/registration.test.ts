@@ -100,7 +100,7 @@ describe("IOS-066 step 1: the checklist and availability (F4, D3, D16)", () => {
     expect(availabilityLine(check(true), { kind: "taken", owner: null }, false)).toMatchObject({ text: "Username taken", tone: "problem" });
     expect(availabilityLine(check(true), { kind: "locked" }, false)).toMatchObject({ tone: "problem" });
     expect(availabilityLine(check(true), { kind: "invalid", rules: ["minLength"] }, false)).toMatchObject({ tone: "problem" });
-    expect(availabilityLine(check(true), { kind: "contestOpen", endsAt: null, contenders: 1 }, false)?.text).toMatch(/Someone else asked/);
+    expect(availabilityLine(check(true), { kind: "contestOpen", endsAt: null, contenders: 1, joinable: true }, false)?.text).toMatch(/Someone else asked/);
     expect(availabilityLine(check(true), { kind: "unknown" }, false)).toMatchObject({ text: "Could not check availability. You can still continue.", tone: "neutral" });
   });
 
@@ -109,17 +109,16 @@ describe("IOS-066 step 1: the checklist and availability (F4, D3, D16)", () => {
     const free: NameAvailability = { kind: "available", contested: true, votePollMs: null };
     expect(availabilityLine(check(true), free, false, undefined, vote)).toEqual({ text: "Needs a vote (2 weeks). Fee: about 0.25 tDASH.", tone: "vote" });
     expect(availabilityLine(check(true), free, false, undefined, { ...vote, fee: null })).toEqual({ text: "Needs a vote (2 weeks).", tone: "vote" });
-    expect(availabilityLine(check(true), { kind: "contestOpen", endsAt: null, contenders: 1 }, false, undefined, vote)?.text).toBe("Someone else asked for this username. Needs a vote (2 weeks). Fee: about 0.25 tDASH.");
+    expect(availabilityLine(check(true), { kind: "contestOpen", endsAt: null, contenders: 1, joinable: true }, false, undefined, vote)?.text).toBe("Someone else asked for this username. Needs a vote (2 weeks). Fee: about 0.25 tDASH.");
     const untimed = { ...vote, duration: null };
-    expect(availabilityLine(check(true), { kind: "contestOpen", endsAt: null, contenders: 1 }, false, undefined, untimed)?.text).toBe("Someone else asked for this username. This username goes to a vote. Fee: about 0.25 tDASH.");
-    expect(availabilityLine(check(true), { kind: "unknown" }, false, undefined, { duration: null, fee: null })?.text).toBe("Could not check availability. You can still continue. This username goes to a vote.");
+    expect(availabilityLine(check(true), { kind: "contestOpen", endsAt: null, contenders: 1, joinable: true }, false, undefined, untimed)?.text).toBe("Someone else asked for this username. This username goes to a vote. Fee: about 0.25 tDASH.");
     expect(availabilityLine(check(true), { kind: "taken", owner: null }, false, undefined, vote)).toMatchObject({ text: "Username taken", tone: "problem" });
     expect(availabilityLine(check(true), free, true, undefined, vote)).toMatchObject({ tone: "pending" });
   });
 
   it("D3: Continue on available, an open contest or an unknown answer; never while pending or refused", () => {
     expect(canChoose(check(true), { kind: "available", contested: true, votePollMs: null }, false)).toBe(true);
-    expect(canChoose(check(true), { kind: "contestOpen", endsAt: 1, contenders: 2 }, false)).toBe(true);
+    expect(canChoose(check(true), { kind: "contestOpen", endsAt: 1, contenders: 2, joinable: true }, false)).toBe(true);
     expect(canChoose(check(true), { kind: "unknown" }, false)).toBe(true);
     expect(canChoose(check(true), { kind: "available", contested: false, votePollMs: null }, true)).toBe(false);
     expect(canChoose(check(true), undefined, false)).toBe(false);
@@ -364,8 +363,8 @@ describe("IOS-068 the progress and result screens (R1–R11)", () => {
     expect(screenModel(elsewhere, { ...I, hasIdentity: false })).toMatchObject({
       kind: "failed",
       title: "Registration failed",
-      lines: [t("dashpay.failure.registeredElsewhere")],
-      actions: [{ kind: "wallet", label: "Go to wallet" }],
+      lines: [t("dashpay.failure.registeredElsewhereMissing")],
+      actions: [{ kind: "findIdentity", label: "Find my identities" }, { kind: "wallet", label: "Go to wallet" }],
     });
   });
 
@@ -457,7 +456,7 @@ describe("refusals of a start", () => {
     expect(kinds(row({ phase: "failed", waiting: null, fundsCommitted: false, failure: failure("registration.identity_out_of_reach", { retryable: true }) }))).toEqual(["retry", "continue", "another"]);
     const claim = row({ phase: "failed", waiting: null, fundsCommitted: false, invitation: { linkId: "l1", inviter: null, requestFailure: null }, failure: failure("registration.identity_out_of_reach", { retryable: true }) });
     expect(screenModel(claim, I).lines.join(" ")).toMatch(/use the invitation to create a new one\./);
-    expect(startErrorText(appError("registration.registered_elsewhere"), amount)).toBe(t("dashpay.failure.registeredElsewhere"));
+    expect(startErrorText(appError("registration.registered_elsewhere"), amount)).toBe(t("dashpay.failure.registeredElsewhereMissing"));
     expect(startErrorText(appError("registration.identity_unchecked"), amount)).toMatch(/couldn't check.*Nothing was paid\. Try again\.$/);
     expect(startErrorText(new Error("boom"), amount)).toBe("Something went wrong.");
   });

@@ -242,14 +242,14 @@ impl SignNet for SdkSign {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use dpp::consensus::state::identity::invalid_identity_contract_nonce_error::InvalidIdentityNonceError;
     use dpp::identity::identity_nonce::MergeIdentityNonceResult;
 
     use super::*;
 
     #[derive(Clone, Default)]
-    struct Recording(Arc<std::sync::Mutex<Vec<Identifier>>>);
+    pub(crate) struct Recording(Arc<std::sync::Mutex<Vec<Identifier>>>);
 
     impl ContextProvider for Recording {
         fn get_data_contract(

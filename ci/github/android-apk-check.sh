@@ -111,9 +111,11 @@ unsigned)
   echo "android-apk-check: unsigned, as built"
   ;;
 signed)
-  "$ANDROID_BUILD_TOOLS/apksigner" verify --verbose --print-certs "$apk" | grep -vE '^WARNING:.*(META-INF|not protected by signature)' || true
-  "$ANDROID_BUILD_TOOLS/apksigner" verify --min-sdk-version 24 "$apk" >/dev/null 2>&1 || fail "apksigner does not verify it"
-  [[ $("$ANDROID_BUILD_TOOLS/apksigner" verify --verbose "$apk" | grep -cx 'Verified using v2 scheme (APK Signature Scheme v2): true' || true) -eq 1 ]] ||
+  # Verified as for Android 7: from Android 9 (API 28) up, apksigner stops at a good v3 signature and reports v2 as false.
+  verified=$("$ANDROID_BUILD_TOOLS/apksigner" verify --min-sdk-version 24 --verbose --print-certs "$apk") ||
+    fail "apksigner does not verify it"
+  grep -vE '^WARNING:.*(META-INF|not protected by signature)' <<<"$verified" || true
+  grep -qx 'Verified using v2 scheme (APK Signature Scheme v2): true' <<<"$verified" ||
     fail "not signed with APK Signature Scheme v2"
   ;;
 *) echo "usage: $0 APK VERSION unsigned|signed" >&2; exit 2 ;;

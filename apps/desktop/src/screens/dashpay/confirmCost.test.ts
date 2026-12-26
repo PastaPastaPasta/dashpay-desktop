@@ -4,7 +4,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { RegistrationQuote } from "../../api/generated/types";
+import type { AppError, RegistrationQuote } from "../../api/generated/types";
 import type { StatusInputs } from "../../dashpay/status";
 import { RegistrationWizard, type WizardMode } from "../../dashpay/wizard";
 import { ClaimConfirmStep } from "./Claim";
@@ -31,7 +31,7 @@ const PLATFORM: RegistrationQuote = {
   platform: { fundingCredits: "22000000000", feeCredits: "41500000", feeReserveCredits: "481500000", debitCredits: "22481500000" },
 };
 
-const mock = vi.hoisted(() => ({ compact: false, contested: true, quote: undefined as unknown, voteFor: "2 weeks" as string | null }));
+const mock = vi.hoisted(() => ({ compact: false, contested: true, quote: undefined as unknown, voteFor: "2 weeks" as string | null, quoteError: null as unknown, voteClosed: null as string | null }));
 
 vi.mock("../../app/layout", async (original) => ({ ...(await original<object>()), useCompact: () => mock.compact }));
 vi.mock("../../api/queries", async (original) => ({
@@ -45,7 +45,7 @@ vi.mock("../../payments/coreGap", () => ({ useCoreGapText: () => null }));
 // Rendering to a string cannot make this read.
 vi.mock("../../transfer/shieldArriving", () => ({ useShieldArriving: () => null }));
 vi.mock("../../dashpay/queries", async (original) => {
-  const read = () => ({ data: mock.quote, dataUpdatedAt: Date.now(), isError: false, isSuccess: mock.quote !== undefined, error: null, refetch: () => undefined });
+  const read = () => ({ data: mock.quote, dataUpdatedAt: Date.now(), isError: mock.quoteError !== null, isSuccess: mock.quote !== undefined && mock.quoteError === null, error: mock.quoteError, refetch: () => undefined });
   return {
     ...(await original<object>()),
     useUsernameCheck: () => ({ data: { valid: true, normalized: "a11ce", contested: mock.contested, rules: [] } }),
@@ -53,9 +53,11 @@ vi.mock("../../dashpay/queries", async (original) => {
     useClaimQuote: read,
     useNameCredits: () => ({ ...read(), data: mock.quote && (mock.quote as RegistrationQuote).grant }),
     useShieldedReadiness: () => null,
+    useShieldedRead: () => ({ readiness: null, latest: "read" }),
+    useShieldedClosed: () => false,
     usePlatformSource: () => undefined,
     useUsernameQuoteRead: () => ({ data: undefined, isError: false }),
-    useVoteFor: () => mock.voteFor,
+    useVote: () => ({ left: mock.voteFor, closed: mock.voteClosed }),
   };
 });
 
@@ -64,16 +66,23 @@ const LOST_PAYMENT = "Goes to a vote for 2 weeks. If someone else gets it or it&
 const LOST_FEE = "Goes to a vote for 2 weeks. If someone else gets it or it&#x27;s blocked, the voting fee isn&#x27;t returned.";
 const CREDITS: WizardMode = { kind: "credits", identity: "ID1", extra: true };
 
-function confirm(mode: WizardMode, source: "core" | "shielded" | "platform" = "core") {
+function confirm(mode: WizardMode, source: "core" | "shielded" | "platform" = "core", error: unknown = null, temporary: string | null = null, running: RegistrationWizard["running"] = null, before: unknown = null) {
   const wiz = new RegistrationWizard({} as never, "w");
   wiz.begin(mode);
   if (mode.kind === "core") wiz.setSource(source);
   wiz.setLabel("alice");
+  wiz.temporaryLabel = temporary;
   wiz.step = "confirm";
+  if (before !== null) {
+    wiz.error = before;
+    wiz.clearError();
+  }
+  wiz.error = error;
+  wiz.running = running;
   const network = { kind: "testnet" as const, dirName: "testnet", unitName: "tDASH" };
   return renderToStaticMarkup(
     mode.kind === "invitation"
-      ? createElement(ClaimConfirmStep, { wiz, walletId: "w", inputs, network: "testnet" })
+      ? createElement(ClaimConfirmStep, { wiz, walletId: "w", inputs, network: network as never })
       : createElement(WizardSteps, { wiz, walletId: "w", inputs, network: network as never, onCore: () => undefined }),
   );
 }
@@ -86,7 +95,7 @@ const CASES = [
 ] as const;
 
 describe.each([{ layout: "window", compact: false }, { layout: "phone", compact: true }])("Confirm on a $layout", ({ compact }) => {
-  beforeEach(() => Object.assign(mock, { compact, contested: true, quote: undefined, voteFor: "2 weeks" }));
+  beforeEach(() => Object.assign(mock, { compact, contested: true, quote: undefined, voteFor: "2 weeks", quoteError: null, voteClosed: null }));
 
   it.each(CASES)("$who: name, total, what pays and the no-refund line, with Details closed", ({ mode, source, quote, total, label, from, lost }) => {
     mock.quote = quote;
@@ -133,6 +142,112 @@ describe.each([{ layout: "window", compact: false }, { layout: "phone", compact:
     expect(confirm({ kind: "core", identityOnly: true })).not.toContain("registration-cost-details");
     mock.quote = { ...QUOTE, contested: false };
     expect(confirm({ kind: "core", identityOnly: true })).not.toContain("registration-cost-details");
+  });
+
+  it.each([...CASES, { who: "invitation", mode: { kind: "invitation", linkId: "l", contestedAllowed: true, inviter: null }, source: "core", quote: QUOTE } as const])(
+    "$who: once the vote is closed, says so with no word of money and offers another username in place of paying",
+    ({ mode, source, quote }) => {
+      mock.quote = quote;
+      const html = confirm(mode, source, { code: "name.contest_open", message: "", data: null });
+      expect(html).toContain(">The vote on this username is closed. Choose another one.<");
+      expect(html).toMatch(/data-testid="registration-choose-another"[^>]*>Choose another username</);
+      expect(html).not.toContain(`data-testid="registration-pay"`);
+      for (const gone of ["registration-confirm-contested", "claim-paid", "claim-recipient"]) expect(html, gone).not.toContain(gone);
+      expect(confirm(mode, source, { code: "platform.unavailable", message: "", data: null })).toContain(`data-testid="registration-pay"`);
+    },
+  );
+
+  it.each([
+    ["name.contest_open", "The vote on this username is closed. Choose another one."],
+    ["name.taken", "Username taken. Choose another one."],
+    ["name.locked", "This username is blocked. Choose another one."],
+  ])("a start refused with %s leaves nothing to pay with, whatever pays", (code, text) => {
+    for (const { mode, source, quote } of [...CASES, { mode: { kind: "invitation", linkId: "l", contestedAllowed: true, inviter: null }, source: "core", quote: QUOTE } as const]) {
+      mock.quote = quote;
+      const html = confirm(mode, source, { code, message: "", data: null });
+      expect(html).toContain(`>${text}<`);
+      expect(html).not.toContain("othing was paid");
+      expect(html).toContain('data-testid="registration-choose-another"');
+      for (const gone of ["registration-pay", "registration-cost", "claim-paid"]) expect(html, gone).not.toContain(`data-testid="${gone}"`);
+    }
+  });
+
+  const SENT = "It may have been sent. Check Activity before you try again.";
+  it("an error that may mean a payment stays beside a closed vote, which then says nothing of money and is no second alert", () => {
+    for (const { mode, source, quote } of [...CASES, { mode: { kind: "invitation", linkId: "l", contestedAllowed: true, inviter: null }, source: "core", quote: QUOTE } as const])
+      for (const [closed, text] of [["name.contest_open", "The vote on this username is closed. Choose another one."], ["name.taken", "Username taken. Choose another one."], ["name.locked", "This username is blocked. Choose another one."]] as const) {
+        Object.assign(mock, { quote, voteClosed: closed });
+        const sent = confirm(mode, source, { code: "platform.broadcast_unknown", message: "", data: null });
+        expect(sent).toContain(`>${text}<`);
+        expect(sent).toContain(`>${SENT}<`);
+        expect(sent).not.toContain("Nothing was paid");
+        expect(sent.match(/role="alert"/g)).toHaveLength(1);
+        expect(sent).not.toContain('data-testid="registration-pay"');
+        expect(sent).toContain('data-testid="registration-choose-another"');
+        // One known to come before a payment says no more than the closed vote does.
+        const unpaid = confirm(mode, source, { code: "vault.locked", message: "", data: null });
+        expect(unpaid.match(/data-testid="registration-(error|vote-closed)"/g)).toEqual(['data-testid="registration-error"']);
+        for (const html of [unpaid, confirm(mode, source)]) {
+          expect(html).toContain(`>${text}<`);
+          expect(html).not.toContain("Nothing was paid");
+        }
+      }
+  });
+
+  it("a retry refused before it paid takes nothing back of a press before it: said beside a closed vote, and not as nothing paid", () => {
+    const refusal = (code: AppError["code"]): AppError => ({ code, message: "", data: null });
+    for (const { mode, source, quote } of [...CASES, { mode: { kind: "invitation", linkId: "l", contestedAllowed: true, inviter: null }, source: "core", quote: QUOTE } as const])
+      for (const [code, text] of [["name.contest_open", "The vote on this username is closed. Choose another one."], ["name.taken", "Username taken. Choose another one."], ["name.locked", "This username is blocked. Choose another one."]] as const) {
+        // By the refusal itself, as the network says it since, and after a refusal of another kind.
+        for (const [last, voteClosed] of [[code, null], [code, code], ["platform.grant_exceeded", code]] as const) {
+          Object.assign(mock, { quote, voteClosed });
+          const html = confirm(mode, source, refusal(last), null, null, refusal("platform.broadcast_unknown"));
+          expect(html).toContain(`>${text}<`);
+          expect(html).toContain(`>${SENT}<`);
+          expect(html).not.toContain("Nothing was paid");
+          expect(html.match(/role="alert"/g)).toHaveLength(1);
+        }
+        Object.assign(mock, { quote, voteClosed: null });
+        const other = confirm(mode, source, refusal("platform.grant_exceeded"), null, null, refusal("platform.broadcast_unknown"));
+        expect(other.match(/role="alert"/g)).toHaveLength(1);
+        expect(other).not.toContain(SENT);
+      }
+  });
+
+  const SHORT = { denomination: "25000000000", readyAt: null, poolNotes: null, poolRequired: 250, change: null };
+  it.each([
+    { who: "Dash wallet short", mode: { kind: "core" }, source: "core", quote: { ...QUOTE, availableDuffs: 0 }, says: "registration-shortfall" },
+    { who: "Shielded short", mode: { kind: "core" }, source: "shielded", quote: { ...SHIELDED, readiness: { ...SHORT, checks: [{ check: "balance", ready: false }] } }, says: "registration-shielded-block" },
+    { who: "a cost that can't be read", mode: { kind: "core" }, source: "core", quote: undefined, quoteError: { code: "platform.unavailable", message: "", data: null }, says: "registration-quote-failed" },
+    {
+      who: "DashPay balance short",
+      mode: CREDITS,
+      source: "core",
+      temporary: "alice-77",
+      quote: undefined,
+      quoteError: { code: "platform.insufficient_credits", message: "", data: { kind: "credits", needed: "9", available: "1" } },
+      says: "registration-top-up",
+    },
+  ] as const)("$who: a closed vote asks for no Dash and offers nothing to pay with", ({ mode, source, quote, says, ...more }) => {
+    mock.quote = quote;
+    mock.quoteError = "quoteError" in more ? more.quoteError : null;
+    const temporary = "temporary" in more ? more.temporary : null;
+    expect(confirm(mode, source, null, temporary)).toContain(`data-testid="${says}"`);
+    const html = confirm(mode, source, { code: "name.contest_open", message: "", data: null }, temporary);
+    expect(html).toContain(">The vote on this username is closed. Choose another one.<");
+    for (const gone of ["registration-shortfall", "registration-shielded-block", "registration-quote-failed", "registration-top-up", "registration-cost", "registration-from", "registration-pay-with"])
+      expect(html, gone).not.toContain(`data-testid="${gone}"`);
+    // The network's own answer says the same, with no start refused.
+    mock.voteClosed = "name.contest_open";
+    expect(confirm(mode, source, null, temporary)).toBe(html);
+    // The refusal that was there first says less.
+    expect(confirm(mode, source, { code: "platform.insufficient_credits", message: "", data: { kind: "credits", needed: "9", available: "1" } }, temporary)).toBe(html);
+  });
+
+  it("a start under way decides itself: Confirm stays as it is until it answers", () => {
+    mock.quote = QUOTE;
+    mock.voteClosed = "name.contest_open";
+    expect(confirm({ kind: "core" }, "core", null, null, "start")).toContain(`data-testid="registration-pay"`);
   });
 
   it("an ordinary name says nothing of a vote", () => {

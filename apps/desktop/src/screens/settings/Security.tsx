@@ -10,7 +10,7 @@ import type { DeviceUnlockStatus, LockStatus, NetworkInfo } from "../../api/gene
 import type { Chain } from "../../format/amount";
 import { chainOf } from "../../format/display";
 import { hasCode } from "../../api/backend";
-import { keys, useBackend, useBackupDirectory, useKnownBackups, useLockStatus, useQuickUnlockProvider, useWallets } from "../../api/queries";
+import { keys, useBackend, useBackupDirectory, useStayingBackups, useLockStatus, useQuickUnlockProvider, useWallets } from "../../api/queries";
 import { device } from "../../app/device";
 import { CaptureGuard, navigate, ui } from "../../app/ui";
 import { biometricIcon, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
@@ -191,7 +191,7 @@ export function SecurityTab({ walletId = null, network }: { walletId?: string | 
   const t = useT();
   const queryClient = useQueryClient();
   const lock = useLockStatus();
-  const backups = useKnownBackups();
+  const backups = useStayingBackups();
   const earlierBackups = backups ? backups.length > 0 : null;
   const { prefs, save, problem } = useSavePrefs();
   const [sheet, setSheet] = useState<SecuritySheet>(() => (wipeAcrossLock ? "wipe" : null));
@@ -791,9 +791,9 @@ function WipeSheet({ network, earlier, unfinished, onClose }: { network: Network
           <p className="sheet-warning settings-wipe-warning" role="note">
             {phraseOnly ? t(model.anyClosed || !open || open.some(needsItsKeys) ? "settings.security.wipeKeysOnlyMessage" : "settings.security.wipePhraseOnlyMessage") : SecurityText.wipeMessage}
           </p>
-          {(!phraseOnly || keeps !== false) && (
+          {((!phraseOnly && !device.info.mobile) || keeps !== false) && (
             <p className="field-hint" data-testid="settings-wipe-keeps">
-              {phraseOnly ? t(keeps === null ? "settings.wallets.backupsMayStay" : "settings.security.wipeKeepsEarlier") : SecurityText.wipeKeeps(backupDir.data ?? t("settings.security.backupFolder"))}
+              {keeps === null && (phraseOnly || device.info.mobile) ? t("settings.wallets.backupsMayStay") : phraseOnly ? t("settings.security.wipeKeepsEarlier") : SecurityText.wipeKeeps(backupDir.data ?? t("settings.security.backupFolder"))}
             </p>
           )}
           {copies > 0 && (

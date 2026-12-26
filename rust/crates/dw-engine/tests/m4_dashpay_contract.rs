@@ -56,6 +56,8 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.sync_status",
     // 1.0 C2: Platform protocol compatibility.
     "NetworkSession.protocol_compatibility",
+    // Whether a payment that moves Dash first can start.
+    "NetworkSession.payment_sync",
     // DP2-01: the contacts read model.
     "DashPay.contacts",
     "DashPay.contact",
@@ -259,6 +261,7 @@ const FACADE: &[&str] = &[
     "names.rs",
     "notifications.rs",
     "old_identity.rs",
+    "payment_sync.rs",
     "payments.rs",
     "platform_addresses.rs",
     "profile.rs",
@@ -420,6 +423,7 @@ const NOT_FACADE: &[&str] = &[
     "shielded_executed_tests.rs",
     "shielded_history_restart_tests.rs",
     "shielded_import_tests.rs",
+    "shielded_invoice.rs",
     "shielded_kept.rs",
     "shielded_kept_tests.rs",
     "shielded_metadata.rs",
@@ -1100,6 +1104,9 @@ fn error_codes_match_the_contract() {
             },
             PlatformError::LeaseExpired,
             PlatformError::FeatureOff { feature: s() },
+            PlatformError::SyncNotReady {
+                state: PaymentSync::Stopped,
+            },
             PlatformError::NotImplemented { call: s() },
             PlatformError::PriceChanged {
                 expected: 2,
@@ -1677,6 +1684,8 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
             None
         );
         assert!(session.protocol_compatibility().unwrap().supported_version >= 13);
+        // A sync nobody started is off.
+        assert_eq!(session.payment_sync().unwrap(), PaymentSync::Stopped);
         c.stub(dp.sync_now().await);
         // DP6-01's calls are implemented: an unknown wallet is refused.
         for refused in [
@@ -1897,7 +1906,7 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
             dp.purchase_moves(s(), s()).await.map(drop),
             dp.sync_platform_addresses().await.map(drop),
             dp.move_to_core_quote(WithdrawAmount::All).await.map(drop),
-            dp.move_to_core(WithdrawAmount::All, s(), None, s(), None)
+            dp.move_to_core(WithdrawAmount::All, s(), None, s(), None, MovePurpose::Own)
                 .await
                 .map(drop),
             dp.platform_cancel_quote(s()).await.map(drop),
@@ -1932,7 +1941,7 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
                 .await
                 .map(drop),
             dp.unshield_quote(1, None).await.map(drop),
-            dp.unshield_to_core(1, None, s(), false, None)
+            dp.unshield_to_core(1, None, s(), false, MovePurpose::Own, None)
                 .await
                 .map(drop),
             dp.unshield_to_platform_quote(1, None).await.map(drop),
@@ -1943,9 +1952,16 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
                 .await
                 .map(drop),
             dp.shielded_most(ShieldedSpendKind::Core).await.map(drop),
-            dp.shielded_move(ShieldedMoveTo::Platform, 1, s(), false, None, None)
-                .await
-                .map(drop),
+            dp.shielded_move(
+                ShieldedMoveTo::Platform,
+                1,
+                s(),
+                false,
+                None,
+                MoveFor::Payment,
+            )
+            .await
+            .map(drop),
             dp.shielded_move_finish(s(), s(), None).await.map(drop),
             dp.shielded_move_dismiss(s()).await.map(drop),
             dp.stop_purchase_moves(s(), s()).await,

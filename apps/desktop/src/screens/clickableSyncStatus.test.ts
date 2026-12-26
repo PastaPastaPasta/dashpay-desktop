@@ -66,10 +66,12 @@ vi.mock("../dashpay/queries", async (original) => ({
   useLabelQuote: () => ({ data: mockState.quote, dataUpdatedAt: Date.now(), isError: false, error: null, refetch: vi.fn() }),
   useNameCredits: () => ({ data: undefined, isError: false, error: null }),
   useShieldedReadiness: () => mockState.readiness,
+  useShieldedRead: () => ({ readiness: mockState.readiness, latest: "read" }),
+  useShieldedClosed: () => false,
   usePlatformSource: () => mockState.platform,
   useUsernameQuote: () => mockState.quote,
   useUsernameQuoteRead: () => ({ data: mockState.quote, isError: false }),
-  useVoteFor: () => "1 hour 30 minutes",
+  useVote: () => ({ left: "1 hour 30 minutes", closed: null }),
   useVotePrice: () => null,
 }));
 

@@ -191,6 +191,13 @@ export function startOverDue(world: World): boolean {
   return lock.walletsWithSecrets.every((id) => (world.phraseBackups?.[id] ?? (world.phraseBackupsMigrated ? "pending" : null)) === "pending");
 }
 
+/** dw-app `earlier_backup`: of a locked wallet whose key is lost. */
+function earlierBackup({ lock, settings, wallets }: World, keyLost: boolean): Pick<DeviceUnlockStatus, "earlierBackup"> {
+  if (lock.state === "unlocked" || !keyLost) return {};
+  if (settings.backupsUnread) return { earlierBackup: "unknown" };
+  return settings.backups.some((b) => wallets.some((w) => w.summary.walletId === b.walletId)) ? { earlierBackup: "here" } : {};
+}
+
 const newPinDue = (world: World) => wayBackIn(world) === "newPin";
 
 /** Refuses a wallet that would go with the vault at its next lock, as dw-app's `adding_wallet`. */
@@ -207,6 +214,7 @@ export function deviceUnlockStatus(world: World): DeviceUnlockStatus {
   if (!phone) return { available: false, reason: "notSupported", biometrics: false, protected: false, keyLost: false, biometricUnlock, pin: false, pinWaitSecs: null, pinAttemptsLeft: null, pinUnknown: false };
   const secure = phone.lock !== "none" && !phone.noHardware && !phone.osTooOld;
   const pin = phone.pin && world.lock.encrypted;
+  const keyLost = (phone.protected && phone.keyLost) || (pin && (phone.pinDestroyed || (phone.pinInvalidated === true && !biometricUnlock)));
   // `protected` stays true for a PIN wallet (docs/design/MOBILE-UNLOCK.md "App PIN (contract)"); the
   // fixture reads a destroyed PIN as `keyLost`, as nothing else in the status says so.
   return {
@@ -214,7 +222,7 @@ export function deviceUnlockStatus(world: World): DeviceUnlockStatus {
     reason: phone.noHardware ? "noHardware" : phone.osTooOld ? "osTooOld" : secure ? null : "noSecureLockScreen",
     biometrics: phone.lock === "biometric",
     protected: (phone.protected || pin) && world.lock.encrypted,
-    keyLost: (phone.protected && phone.keyLost) || (pin && (phone.pinDestroyed || (phone.pinInvalidated === true && !biometricUnlock))),
+    keyLost,
     biometricUnlock,
     pin,
     pinWaitSecs: pin ? pinWait(world) : null,
@@ -222,6 +230,7 @@ export function deviceUnlockStatus(world: World): DeviceUnlockStatus {
     ...(pin ? pinLengthRead(world) : {}),
     ...(newPinDue(world) ? { newPinDue: true } : {}),
     ...(startOverDue(world) ? { startOverDue: true } : {}),
+    ...earlierBackup(world, keyLost),
     // Only what the probe already answered: a status never starts it.
     pinUnknown: phone.pinProbed !== true,
     ...(phone.pinProbed && phone.noHardware ? { pinReason: "noHardware" as const } : {}),
@@ -346,7 +355,7 @@ function paymentPrompt(world: World, payload: Record<string, unknown>, prompt: D
 
 /** Whom a payment pays and how much: a contact by its username once a lookup found it with them, else by its short id. */
 function paidBy(world: World, to: PaymentTarget): { duffs: number; payees: string[] } {
-  if (to.kind === "address") return { duffs: to.amountDuffs, payees: [to.address] };
+  if (to.kind === "address") return { duffs: to.receivedDuffs ?? to.amountDuffs, payees: [to.address] };
   if (to.kind === "psbt") {
     const psbt = world.tools.psbts[to.psbt];
     const out = psbt?.outputs.filter((o) => !o.isMine) ?? [];
@@ -356,7 +365,7 @@ function paidBy(world: World, to: PaymentTarget): { duffs: number; payees: strin
   const contact = d?.contact && world.dashpay.contacts.find((c) => c.summary.contact === d.contact!.contact);
   const name = contact?.summary.username;
   const payees = contact ? [name && world.dashpay.provedNames?.[name] === contact.summary.contact ? `@${name}` : shortId(contact.summary.contact)] : (d?.recipients.map((r) => r.address) ?? []);
-  return { duffs: d?.recipients.reduce((n, r) => n + r.amount, 0) ?? 0, payees };
+  return { duffs: d ? to.receivedDuffs : 0, payees };
 }
 
 /** The commands that show the system prompt, with its text; `null` for none (the handler then

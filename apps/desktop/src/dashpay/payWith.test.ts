@@ -240,8 +240,11 @@ describe("Make your username private (F19, mobile parity)", () => {
     expect(s.platform).toBeNull();
   });
 
-  it("a failed readiness quote offers the Dash wallet alone, never a step stuck loading", () => {
-    expect(sources({ readiness: READINESS_FAILED }).rows.map((r) => r.source)).toEqual(["core"]);
+  it("a failed readiness quote lists Shielded with why beside the Dash wallet, never a step stuck loading", () => {
+    const failed = { readiness: READINESS_FAILED };
+    expect(sources(failed)).toMatchObject({ rows: [{ source: "shielded", reason: "Dash Platform did not answer. Try again." }, { source: "core", reason: null }], preselect: null });
+    expect(sources({ ...failed, shieldedClosed: true }).rows[0].reason).toBe("Shielded couldn't open");
+    expect(sources({ ...failed, live: new Set<PaySource>(["core"]) }).rows.map((r) => r.source)).toEqual(["core"]);
     expect(step({ readiness: null }).kind).toBe("loading");
   });
 
@@ -327,7 +330,7 @@ describe("Make your username private (F19, mobile parity)", () => {
     const privacy = { title: PRIVACY_COPY.title };
     expect(PRIVACY_COPY.titleNoShielded).toBe("Pay for your username");
     for (const check of ["poolActive", "featureOn", "denomination"] as const) expect(privacyHeading(step({ readiness: readiness(check) }))).toEqual(plain);
-    expect(privacyHeading(step({ readiness: READINESS_FAILED }))).toEqual(plain);
+    expect(privacyHeading(step({ readiness: READINESS_FAILED }))).toEqual(privacy);
     expect(privacyHeading(step({ live: new Set<PaySource>(["core"]) }))).toEqual(plain);
     expect(privacyHeading(step())).toEqual(privacy);
     expect(privacyHeading(step({ readiness: null }))).toEqual(privacy);

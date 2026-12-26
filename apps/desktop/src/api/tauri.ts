@@ -227,12 +227,12 @@ export class IpcBackend implements Backend {
   shieldedSendQuote = (...a: Parameters<typeof cmd.shieldedSendQuote>) => orUnavailable(cmd.shieldedSendQuote(...a));
   shieldedSend: Backend["shieldedSend"] = (wallet, to, credits, memo, grant, confirm, tip = null) => orUnavailable(cmd.shieldedSend(wallet, to, credits, memo, grant, confirm, tip));
   unshieldQuote = (...a: Parameters<typeof cmd.unshieldQuote>) => orUnavailable(cmd.unshieldQuote(...a));
-  unshieldToCore: Backend["unshieldToCore"] = (walletId, credits, to, grant, confirmed, progressId) => orUnavailable(cmd.unshieldToCore(walletId, credits, to, grant, confirmed, progressId ?? null));
+  unshieldToCore: Backend["unshieldToCore"] = (walletId, credits, to, grant, confirmed, progressId, purpose) => orUnavailable(cmd.unshieldToCore(walletId, credits, to, grant, confirmed, progressId ?? null, purpose ?? null));
   unshieldToPlatformQuote = (...a: Parameters<typeof cmd.unshieldToPlatformQuote>) => orUnavailable(cmd.unshieldToPlatformQuote(...a));
   unshieldToPlatform: Backend["unshieldToPlatform"] = (walletId, credits, to, grant, confirmed, progressId, topUp) => orUnavailable(cmd.unshieldToPlatform(walletId, credits, to, grant, confirmed, progressId ?? null, topUp ?? null));
   shieldedMoveQuote = (...a: Parameters<typeof cmd.shieldedMoveQuote>) => orUnavailable(cmd.shieldedMoveQuote(...a));
   shieldedMost = (...a: Parameters<typeof cmd.shieldedMost>) => orUnavailable(cmd.shieldedMost(...a));
-  shieldedMove: Backend["shieldedMove"] = (walletId, to, credits, grant, confirmed, progressId, purchase) => orUnavailable(cmd.shieldedMove(walletId, to, credits, grant, confirmed, progressId ?? null, purchase ?? null));
+  shieldedMove: Backend["shieldedMove"] = (walletId, to, credits, grant, confirmed, progressId, purchase, purpose) => orUnavailable(cmd.shieldedMove(walletId, to, credits, grant, confirmed, progressId ?? null, purchase ?? null, purpose ?? null));
   shieldedMoveFinish: Backend["shieldedMoveFinish"] = (walletId, id, grant, progressId) => orUnavailable(cmd.shieldedMoveFinish(walletId, id, grant, progressId ?? null));
   shieldedMoveDismiss = (...a: Parameters<typeof cmd.shieldedMoveDismiss>) => orUnavailable(cmd.shieldedMoveDismiss(...a));
   shieldedMoves = (walletId: string) => orAbsent(cmd.shieldedMoves(walletId));
@@ -240,7 +240,7 @@ export class IpcBackend implements Backend {
   platformAddresses = (walletId: string) => orAbsent(cmd.platformAddresses(walletId));
   platformActivity = (walletId: string) => orAbsent(cmd.platformActivity(walletId));
   platformMoveToCoreQuote = (...a: Parameters<typeof cmd.platformMoveToCoreQuote>) => orUnavailable(cmd.platformMoveToCoreQuote(...a));
-  platformMoveToCore: Backend["platformMoveToCore"] = (walletId, amount, to, exitOf, grant, progressId) => orUnavailable(cmd.platformMoveToCore(walletId, amount, to, exitOf, grant, progressId ?? null));
+  platformMoveToCore: Backend["platformMoveToCore"] = (walletId, amount, to, exitOf, grant, progressId, purpose) => orUnavailable(cmd.platformMoveToCore(walletId, amount, to, exitOf, grant, progressId ?? null, purpose ?? null));
   platformShieldQuote = (...a: Parameters<typeof cmd.platformShieldQuote>) => orUnavailable(cmd.platformShieldQuote(...a));
   platformShield = (...a: Parameters<typeof cmd.platformShield>) => orUnavailable(cmd.platformShield(...a));
   platformAddressesSync = (...a: Parameters<typeof cmd.platformAddressesSync>) => orUnavailable(cmd.platformAddressesSync(...a));
@@ -372,6 +372,7 @@ export class IpcBackend implements Backend {
   cardsrelayGiftCardDeleteOrder = asks("cardsrelay", cmd.cardsrelayGiftCardDeleteOrder);
   cardsrelayGiftCardDraft = asks("cardsrelay", cmd.cardsrelayGiftCardDraft);
   cardsrelayGiftCardBroadcast = asks("cardsrelay", cmd.cardsrelayGiftCardBroadcast);
+  cardsrelayGiftCardPayShielded = asks("cardsrelay", cmd.cardsrelayGiftCardPayShielded);
   dexAssets = asks("swap", cmd.dexAssets);
   dexSellMax = asks("swap", cmd.dexSellMax);
   dexQuote = asks("swap", cmd.dexQuote);
@@ -454,6 +455,8 @@ export class IpcBackend implements Backend {
   backupWallet = cmd.backupWallet;
   restoreBackup = cmd.restoreBackup;
   automaticBackups = cmd.automaticBackups;
+  backups = () => cmd.backups();
+  shareBackup = cmd.shareBackup;
   automaticBackupFailures = () => cmd.automaticBackupFailures();
   backupDirectory = () => cmd.backupDirectory();
   openBackupDirectory = () => cmd.openBackupDirectory();
@@ -574,6 +577,7 @@ export class IpcBackend implements Backend {
   rescanProgress = () => cmd.rescanProgress();
   cancelRescan = () => cmd.cancelRescan();
   stopSpv = () => cmd.stopSpv();
+  paymentSync = () => cmd.paymentSync();
   startSpv = () => cmd.startSpv();
   resetChainData = () => cmd.resetChainData();
   historyGap = () => cmd.historyGap();

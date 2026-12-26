@@ -853,14 +853,9 @@ impl ConsoleContext {
                 let comment = arg(args, 2).filter(|c| !c.is_empty()).map(str::to_string);
                 let subtract = arg(args, 4).map(parse_bool).transpose()?.unwrap_or(false);
                 let draft = s.new_tx_draft(w).rpc()?;
-                let pays = ConsolePayment {
-                    address: address.clone(),
-                    amount,
-                    subtract_fee: subtract,
-                };
                 draft
                     .set_recipients(vec![Recipient {
-                        address,
+                        address: address.clone(),
                         amount,
                         subtract_fee_from_amount: subtract,
                         label: None,
@@ -869,11 +864,17 @@ impl ConsoleContext {
                     .rpc()?;
                 // Checked before a grant is asked for, so a bad address or
                 // amount does not cost an authorization.
-                let fee = draft.estimate().await.rpc()?.fee;
+                let estimate = draft.estimate().await.rpc()?;
+                let terms = draft.terms().await.rpc()?;
+                let pays = ConsolePayment {
+                    address,
+                    amount,
+                    received: subtract.then_some(terms.amount),
+                };
                 // The grant caps what leaves the wallet, fee included.
                 let purpose = GrantPurpose::Payment {
-                    max_duffs: amount.saturating_add(fee),
-                    payment: draft.terms().await.rpc()?.id,
+                    max_duffs: estimate.total_sent.saturating_add(estimate.fee),
+                    payment: terms.id,
                 };
                 let grant = self.take_grant(purpose).map_err(|e| match e {
                     ConsoleFailure::AuthorizationRequired {

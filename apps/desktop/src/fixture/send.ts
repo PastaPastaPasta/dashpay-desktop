@@ -39,18 +39,22 @@ const GAP_LIMIT = 20;
 const QR_MAX_CHARS = 255;
 
 /** What a payment pays, as its approval names it (dw-engine `PaymentTerms`): payees, amounts, whose
- * the fee is, the change address and a swap's memo; never the coins, the fee rate or a label. */
+ * the fee is and what that leaves each payee, the change address and a swap's memo; never the coins,
+ * the fee rate or a label. A draft whose payees no longer get what its review said has none. */
 export function paymentTerms(w: World, walletId: string, to: PaymentTarget): string {
   if (to.kind === "psbt") return `psbt ${to.psbt}`;
-  if (to.kind === "address") return termsOf({ recipients: [{ address: to.address, amount: to.amountDuffs, subtractFeeFromAmount: to.subtractFee, label: null, message: null }], contact: null, change: { kind: "auto" } });
+  if (to.kind === "address") return termsOf({ recipients: [{ address: to.address, amount: to.amountDuffs, subtractFeeFromAmount: to.receivedDuffs !== null, label: null, message: null }], contact: null, change: { kind: "auto" } }, [to.receivedDuffs ?? to.amountDuffs]);
   const d = w.send.drafts[to.draft];
   if (!d) throw fail("app.unknown_handle", `no handle ${to.draft}`);
   if (d.walletId !== walletId) throw fail("invalid_argument", "one payment of this wallet at a time");
-  return termsOf(d);
+  const from = w.wallets.find((x) => x.summary.walletId === walletId);
+  const received = from && d.recipients.some((r) => r.subtractFeeFromAmount) ? build(w, from, d).amounts : d.recipients.map((r) => r.amount);
+  if (received.reduce((n, a) => n + a, 0) !== to.receivedDuffs) throw fail("send.grant_invalid", "grant invalid");
+  return termsOf(d, received);
 }
 
-const termsOf = (d: Pick<Draft, "recipients" | "contact" | "change" | "swapMemo">): string =>
-  JSON.stringify([d.recipients.map((r) => [d.contact ? [d.contact.identity, d.contact.contact] : r.address, r.amount, r.subtractFeeFromAmount]), d.change, d.swapMemo ?? null]);
+const termsOf = (d: Pick<Draft, "recipients" | "contact" | "change" | "swapMemo">, received: readonly number[]): string =>
+  JSON.stringify([d.recipients.map((r, i) => [d.contact ? [d.contact.identity, d.contact.contact] : r.address, r.amount, r.subtractFeeFromAmount, received[i]]), d.change, d.swapMemo ?? null]);
 
 /** What the next `draft_broadcast` does. */
 export type BroadcastMode = "ok" | "unknown" | "rejected" | "noPeers";
@@ -215,6 +219,7 @@ export function buildCoins(variant: HistoryVariant, pendingTxid?: string, pendin
     isCoinbase: false,
     coinjoinDenominated: false,
     coinjoinRounds: null,
+    coinjoinAccount: false,
     spendable: confirmations > 0,
     assetLockSpendable: confirmations > 0,
     excluded: null,
@@ -417,6 +422,8 @@ const mixerIdle = (world: World, wallet: FixtureWallet) => {
 };
 
 const isRestoredDenom = (world: World, u: Utxo) => !!world.coinjoin.restoredOutpoints?.includes(`${u.outpoint.txid}:${u.outpoint.vout}`);
+
+export const onCoinJoinAccount = (world: World, u: Utxo) => !isSendAccount(u) && !isRestoredDenom(world, u);
 
 const isFree = (u: Utxo) => u.spendable && !u.reserved && !u.userLocked;
 /** dw-engine `payment_may_choose`: chosen coins are send-account coins only, never the CoinJoin account's. */
@@ -765,6 +772,9 @@ export function sendHandlers({ wallet, paymentGrant, useGrant, checkContact, cha
         reserved: false,
         label: null,
         isChange: true,
+        // Automatic change always goes to an ordinary account, whatever coin paid.
+        coinjoinDenominated: false,
+        coinjoinRounds: null,
         spendable: true,
         assetLockSpendable: true,
         pendingUnproven: false,
@@ -814,6 +824,7 @@ export function sendHandlers({ wallet, paymentGrant, useGrant, checkContact, cha
         isChange: false,
         coinjoinDenominated: false,
         coinjoinRounds: null,
+        coinjoinAccount: false,
         userLocked: false,
         reserved: false,
         label: null,
@@ -877,6 +888,7 @@ export function sendHandlers({ wallet, paymentGrant, useGrant, checkContact, cha
           ...coin,
           spendable: coin.spendable || isFreeUnconfirmed(coin),
           assetLockSpendable: isAssetLockSpendable(coin),
+          coinjoinAccount: onCoinJoinAccount(world, coin),
           receivedUnconfirmed: isReceivedUnconfirmed(wallet(world, walletId), coin),
         })),
     coin_selection_summary: ({ walletId, outpoints, payment, recipients, changeAddress, fee, allChangeToFee }, { world }) => {
@@ -1018,10 +1030,10 @@ export function sendHandlers({ wallet, paymentGrant, useGrant, checkContact, cha
       const externalSent = outputs.filter((o) => !o.isMine).reduce((n, o) => n + o.amount, 0);
       const debit = externalSent + built.fee;
       // A lease is charged here (its refusal thrown); a vault grant is checked below.
-      const leased = d.contact !== null && chargeLease(ctx, d.walletId, grantId, debit, termsOf(d));
+      const leased = d.contact !== null && chargeLease(ctx, d.walletId, grantId, debit, termsOf(d, built.amounts));
       if (!leased) {
         const grant = paymentGrant(world, grantId, d.walletId);
-        if (!grant || grant.pays !== termsOf(d)) throw fail("send.grant_invalid", "grant invalid");
+        if (!grant || grant.pays !== termsOf(d, built.amounts)) throw fail("send.grant_invalid", "grant invalid");
         const cap = grant.grant.purpose.kind === "payment" ? grant.grant.purpose.maxDuffs : 0;
         useGrant(world, grantId);
         if (debit > cap) throw fail("send.grant_exceeded", "grant exceeded", { kind: "spendCap", maxDuffs: cap, outflow: debit });

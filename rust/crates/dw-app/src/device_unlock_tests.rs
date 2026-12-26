@@ -853,6 +853,221 @@ pub(crate) fn wait_for_a_backup(demo: &Demo) {
     }
 }
 
+/// Whoever holds an unlocked wallet can't try its passphrase on its own backup
+/// without end, and neither a wrong nor a right one there moves the count of
+/// wrong unlocks.
+#[test]
+fn a_backup_is_no_way_to_guess_the_wallets_passphrase() {
+    let demo = phone(&FakeStore::new());
+    let failed = || demo.ok("lock_status", json!({}))["failedAttempts"].clone();
+    demo.ok("create_vault", json!({ "passphrase": "typed" }));
+    let wallet = demo.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"].clone();
+    wait_for_a_backup(&demo);
+    let path = demo.ok("backups", json!({}))[0]["path"].clone();
+    let restore = |p: &str| json!({ "path": path, "passphrase": p });
+    demo.err(
+        "authorize",
+        json!({ "purpose": { "kind": "revealSecret" }, "walletId": wallet, "credential": { "kind": "passphrase", "passphrase": "no" } }),
+        "vault.wrong_passphrase",
+    );
+    assert_eq!(failed(), json!(1));
+    demo.err("restore_backup", restore("typed"), "backup.already_exists");
+    assert_eq!(failed(), json!(1), "a right one resets nothing");
+    for guess in ["one", "two", "three"] {
+        demo.err("restore_backup", restore(guess), "backup.wrong_passphrase");
+    }
+    demo.err("restore_backup", restore("four"), "vault.throttled");
+    demo.err("restore_backup", restore("typed"), "vault.throttled");
+    assert_eq!(failed(), json!(1));
+    demo.ok("lock", json!({}));
+    demo.ok("unlock", json!({ "passphrase": "typed" }));
+}
+
+/// An earlier passphrase opens its backup and leaves the count of wrong ones
+/// as it is; a backup from before a wipe counts them as well.
+#[test]
+fn an_earlier_passphrase_and_an_earlier_vault_give_no_free_guesses() {
+    let demo = phone(&FakeStore::new());
+    let pw = |p: &str| json!({ "kind": "passphrase", "passphrase": p });
+    demo.ok("create_vault", json!({ "passphrase": "old" }));
+    let wallet = demo.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"].clone();
+    let mine = demo.ok(
+        "backup_wallet",
+        json!({ "walletId": wallet, "fileName": "mine.dwbackup" }),
+    )["path"]
+        .clone();
+    let restore = |p: &str| json!({ "path": mine, "passphrase": p });
+    demo.ok(
+        "change_passphrase",
+        json!({ "oldPassphrase": "old", "newPassphrase": "new" }),
+    );
+    for guess in ["one", "two"] {
+        demo.err("restore_backup", restore(guess), "backup.wrong_passphrase");
+    }
+    demo.err("restore_backup", restore("old"), "backup.already_exists");
+    demo.err(
+        "restore_backup",
+        restore("three"),
+        "backup.wrong_passphrase",
+    );
+    demo.err("restore_backup", restore("four"), "vault.throttled");
+    // The backup's own wait, not only the vault's: it holds for the right one too.
+    demo.err("restore_backup", restore("old"), "vault.throttled");
+
+    let demo = phone(&FakeStore::new());
+    demo.ok("create_vault", json!({ "passphrase": "old" }));
+    let wallet = demo.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"].clone();
+    let mine = demo.ok(
+        "backup_wallet",
+        json!({ "walletId": wallet, "fileName": "mine.dwbackup" }),
+    )["path"]
+        .clone();
+    let grant = demo.ok(
+        "authorize",
+        json!({ "purpose": { "kind": "wipe" }, "walletId": wallet, "credential": pw("old") }),
+    );
+    demo.ok(
+        "remove_wallet",
+        json!({ "walletId": wallet, "grantId": grant["id"] }),
+    );
+    demo.ok("destroy_vault", json!({ "credential": pw("old") }));
+    demo.ok("create_vault", json!({ "passphrase": "next" }));
+    let restore = |p: &str| json!({ "path": mine, "passphrase": p });
+    for guess in ["one", "two", "three"] {
+        demo.err("restore_backup", restore(guess), "backup.wrong_passphrase");
+    }
+    demo.err("restore_backup", restore("old"), "vault.throttled");
+}
+
+/// The backups a phone lists bring a wallet back: with the last wallet
+/// removed, and in a new vault after a wipe, there with the passphrase they
+/// were made under. A locked vault, a damaged file and a file nobody listed
+/// change nothing.
+#[test]
+fn a_listed_backup_brings_a_removed_wallet_back() {
+    let demo = phone(&FakeStore::new());
+    let pw = |p: &str| json!({ "kind": "passphrase", "passphrase": p });
+    let ids = || -> Vec<Value> {
+        let wallets = demo.ok("list_wallets", json!({}));
+        let wallets = wallets.as_array().unwrap().iter();
+        wallets.map(|w| w["walletId"].clone()).collect()
+    };
+    let listed = || demo.ok("automatic_backups", json!({ "walletId": null }))[0].clone();
+    let now = || {
+        let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        since.unwrap().as_secs()
+    };
+    let removed_at = std::cell::Cell::new(0);
+    let remove = |wallet: &Value, passphrase: &str| {
+        let grant = demo.ok(
+            "authorize",
+            json!({ "purpose": { "kind": "wipe" }, "walletId": wallet, "credential": pw(passphrase) }),
+        );
+        // The copy the store makes first is named by the second.
+        while now() <= removed_at.get() {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        demo.ok(
+            "remove_wallet",
+            json!({ "walletId": wallet, "grantId": grant["id"] }),
+        );
+        removed_at.set(now());
+    };
+    demo.ok("create_vault", json!({ "passphrase": "then" }));
+    let wallet = demo.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"].clone();
+    wait_for_a_backup(&demo);
+    let backup = listed();
+    assert_eq!(backup["walletId"], wallet);
+    let path = std::path::PathBuf::from(backup["path"].as_str().unwrap());
+    let restore = |passphrase: &str| json!({ "path": path, "passphrase": passphrase });
+
+    // A copy leaves the app only from the list, while it is unlocked, and on a phone.
+    demo.err(
+        "share_backup",
+        json!({ "path": path }),
+        "app.device_unsupported",
+    );
+    let unlisted = path.with_file_name("unlisted.dwbackup");
+    std::fs::copy(&path, &unlisted).unwrap();
+    demo.err(
+        "share_backup",
+        json!({ "path": unlisted }),
+        "invalid_argument",
+    );
+    demo.err(
+        "restore_backup",
+        json!({ "path": unlisted, "passphrase": "then" }),
+        "invalid_argument",
+    );
+    demo.err("restore_backup", restore("then"), "backup.already_exists");
+    demo.ok("lock", json!({}));
+    // The lock screen asks for neither: a locked window gets no list and no copy.
+    for (command, args) in [
+        ("backups", json!({})),
+        ("share_backup", json!({ "path": path })),
+    ] {
+        let refused = demo.err(command, args, "vault.locked");
+        assert_eq!(refused["data"]["kind"], "lockGate", "{command}");
+    }
+    demo.behind_lock_gate();
+    demo.err("share_backup", json!({ "path": path }), "vault.locked");
+    demo.err("restore_backup", restore("then"), "backup.vault_locked");
+    demo.ok("unlock", json!({ "passphrase": "then" }));
+
+    // "Back up wallet" leaves a file there too: listed as the user's, not as automatic.
+    demo.ok(
+        "backup_wallet",
+        json!({ "walletId": wallet, "fileName": "mine.dwbackup" }),
+    );
+    let all = demo.ok("backups", json!({}));
+    let mine = |b: &&Value| b["automatic"] == json!(false);
+    let mine: Vec<_> = all.as_array().unwrap().iter().filter(mine).collect();
+    assert_eq!(mine.len(), 1);
+    assert!(mine[0]["path"].as_str().unwrap().ends_with("mine.dwbackup"));
+    assert_eq!(listed()["path"], backup["path"]);
+
+    // The last wallet is removed: its backup is still listed.
+    remove(&wallet, "then");
+    assert!(ids().is_empty());
+    assert_eq!(listed()["path"], backup["path"]);
+    let whole = std::fs::read(&path).unwrap();
+    std::fs::write(&path, &whole[..whole.len() / 2]).unwrap();
+    demo.err("restore_backup", restore("then"), "backup.corrupt");
+    assert!(ids().is_empty());
+    std::fs::write(&path, &whole).unwrap();
+    demo.err("restore_backup", restore("now"), "backup.wrong_passphrase");
+    assert_eq!(demo.ok("restore_backup", restore("then")), json!([wallet]));
+
+    // Removed, it still follows the next passphrase, which another wallet's backups take.
+    remove(&wallet, "then");
+    demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    demo.ok(
+        "change_passphrase",
+        json!({ "oldPassphrase": "then", "newPassphrase": "later" }),
+    );
+    // Rewritten for it, not just opened with the vault's own key.
+    let since = std::time::Instant::now();
+    while std::fs::read(&path).unwrap() == whole {
+        assert!(since.elapsed() < std::time::Duration::from_secs(60));
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    assert_eq!(demo.ok("restore_backup", restore("later")), json!([wallet]));
+    let others: Vec<_> = ids().into_iter().filter(|id| *id != wallet).collect();
+    others.iter().for_each(|id| remove(id, "later"));
+
+    // A wipe keeps it too.
+    remove(&wallet, "later");
+    demo.ok("destroy_vault", json!({ "credential": pw("later") }));
+    let kept = demo.ok("automatic_backups", json!({ "walletId": null }));
+    let kept = kept.as_array().unwrap();
+    assert!(kept.iter().any(|b| b["path"] == backup["path"]));
+    demo.err("share_backup", json!({ "path": path }), "vault.locked");
+    demo.ok("create_vault", json!({ "passphrase": "now" }));
+    demo.err("restore_backup", restore("now"), "backup.wrong_passphrase");
+    assert_eq!(demo.ok("restore_backup", restore("later")), json!([wallet]));
+    assert_eq!(ids(), [wallet]);
+}
+
 /// A backup sealed to a secret only this phone keeps opens nowhere else: none
 /// is made. A passphrase wallet's still are.
 #[test]

@@ -76,6 +76,7 @@ mod notifications;
 mod notifications_tests;
 mod old_identity;
 pub(crate) mod payment_locks;
+mod payment_sync;
 mod payments;
 #[cfg(test)]
 mod payments_tests;
@@ -131,6 +132,7 @@ mod shielded_bound;
 mod shielded_close_tests;
 #[cfg(test)]
 mod shielded_import_tests;
+pub(crate) mod shielded_invoice;
 pub(crate) mod shielded_kept;
 #[cfg(test)]
 mod shielded_kept_tests;
@@ -222,6 +224,7 @@ pub use names::{
 };
 pub use notifications::{DashPayEvent, EventKind, EventPage, MAX_NEWS};
 pub use old_identity::OldIdentityCheck;
+pub use payment_sync::{MoveFor, MovePurpose, PaymentSync};
 pub use payments::{
     ActivityDirection, ActivityFilter, ActivityItem, ActivityPage, ContactPayOutcome,
     ContactPayQuote, Counterparty, LockResolution, PaymentLock, PaymentSource, PayoutState,
@@ -248,10 +251,10 @@ pub use shielded::{
     HeldSpend, MixedShieldQuote, PendingShield, SHIELDED_ACTIVATION_VERSION, ShieldOutcome,
     ShieldPayee, ShieldQuote, ShieldRepairCost, ShieldState, ShieldedAccount, ShieldedActivity,
     ShieldedActivityKind, ShieldedActivityStatus, ShieldedAddress, ShieldedDirection,
-    ShieldedPendingReason, ShieldedRefusal, ShieldedScanProgress, ShieldedSendOptions,
-    ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus,
-    ShieldedStoreClosed, ShieldedSyncInfo, ShieldedSyncWait, StuckShieldFunding, UnrecordedSpend,
-    UnresolvedSpend, UnshieldToPlatformOutcome,
+    ShieldedInvoice, ShieldedPendingReason, ShieldedRefusal, ShieldedScanProgress,
+    ShieldedSendOptions, ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState,
+    ShieldedStatus, ShieldedStoreClosed, ShieldedSyncInfo, ShieldedSyncWait, StuckShieldFunding,
+    UnrecordedSpend, UnresolvedSpend, UnshieldToPlatformOutcome,
 };
 pub use shielded_move::{
     MAX_TRANSITIONS, MAX_TRANSITIONS_OWN_KEY, ShieldedMost, ShieldedMoveOutcome, ShieldedMoveState,

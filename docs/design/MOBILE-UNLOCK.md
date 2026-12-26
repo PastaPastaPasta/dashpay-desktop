@@ -860,6 +860,12 @@ keys, or never wrote the phrase down. The lock screen then also offers **Start o
 the restore from a phrase with no wallet carried over. Every wallet stays, watch-only, until its file,
 keys or phrase is added again; the same id gets its keys back, any other file is another wallet.
 
+An earlier backup in the app, from before the wallet had a PIN, brings the keys back too (Settings ▸
+Backups ▸ Restore). The sheet names it, as deleting the app deletes it. The locked app gives out no list:
+`DeviceUnlockStatus.earlierBackup`, set only while a wallet is locked and its key is lost, says `here` or,
+where the folder can't be read, `unknown`, which the sheet never takes for none. A backup of an earlier
+vault doesn't tell whether a passphrase or a PIN sealed it, so the sheet says only that one may open it.
+
 **When.** `api::vault::start_over_allowed`, read before the phone's prompt and again after it, under the
 PIN limit's lock. All of it must hold, and whatever can't be read means the recovery phrase only:
 
@@ -1017,9 +1023,9 @@ a backup. So:
   vault, which can't open it, and a wipe deletes the key. They start again once
   the wallet has a typed passphrase.
 - Automatic backups from before the PIN or device lock stay as they are and open
-  with what they were made under. Remove and Wipe say in one line that such files
-  stay, not as a way back. They follow the next typed passphrase
-  (`dwbackup-v1.md` §2).
+  with what they were made under. Settings, Backups lists them, to restore a
+  removed wallet or to save a copy outside the app, and Remove and Wipe say that
+  such files stay. They follow the next typed passphrase (`dwbackup-v1.md` §2).
 - Settings, Backups shows the recovery phrase in the place of the backup files,
   Home offers no file backup, and Remove and Wipe name the phrase as the only way
   back; for a wallet a phrase doesn't restore whole, the file or keys it was added

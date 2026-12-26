@@ -38,6 +38,7 @@ import type {
   BuyProvider,
   CardsRelayAccount,
   CardsRelayMerchant,
+  CardsRelayNetwork,
   CardsRelayOrder,
   CardsRelayOrderDetails,
   ChangePolicy,
@@ -120,6 +121,7 @@ import type {
   GiftBrand,
   GiftBrandSummary,
   GiftCardProduct,
+  GiftInvoice,
   GiftOrder,
   GiftOrderDetails,
   GiftStoredAccount,
@@ -186,6 +188,7 @@ import type {
   MnWithdrawalReview,
   MnemonicCheck,
   MnemonicLanguageName,
+  MovePurposeName,
   MoveToCoreOutcome,
   MoveToCoreQuote,
   MyProposal,
@@ -208,6 +211,7 @@ import type {
   PastePlace,
   PaymentLockInfo,
   PaymentSourceName,
+  PaymentSyncName,
   PeerSummary,
   PendingPlatformFund,
   PendingTopUp,
@@ -273,6 +277,7 @@ import type {
   SessionSettings,
   ShareContent,
   ShareOutcome,
+  SharedBackup,
   SharedCapability,
   SharedImport,
   SharedMessage,
@@ -1627,6 +1632,14 @@ export function stopSpv(): Promise<null> {
 }
 
 /**
+ * Whether a payment that waits for Dash on its way to the Dash wallet can
+ * start now.
+ */
+export function paymentSync(): Promise<PaymentSyncName> {
+  return invoke<PaymentSyncName>("payment_sync");
+}
+
+/**
  * Whether SPV is starting or running (`spvState` tells which).
  */
 export function spvRunning(): Promise<boolean> {
@@ -1836,6 +1849,23 @@ export function restoreBackup(path: string, passphrase: string | null): Promise<
  */
 export function automaticBackups(walletId: string | null): Promise<Array<BackupSummary>> {
   return invoke<Array<BackupSummary>>("automatic_backups", { walletId });
+}
+
+/**
+ * Every backup in the app's own folder, newest first: the automatic
+ * ones and those of `backup_wallet`, told apart by `automatic`.
+ */
+export function backups(): Promise<Array<BackupSummary>> {
+  return invoke<Array<BackupSummary>>("backups");
+}
+
+/**
+ * "Save a copy": hands a backup that `backups` listed to a
+ * phone's share sheet. Needs the vault unlocked (`vault.locked`).
+ * `app.device_unsupported` on a computer, which shows the folder instead.
+ */
+export function shareBackup(path: string): Promise<SharedBackup> {
+  return invoke<SharedBackup>("share_backup", { path });
 }
 
 /**
@@ -2850,9 +2880,11 @@ export function platformShield(walletId: string, amount: WithdrawAmount, grant: 
  * Moves `amount` of the Platform addresses' credits to `to` (the
  * quote's: one of the wallet's Core receiving addresses) under `grant`.
  * `exit_of`: the quote's, the held record this move is the exit of.
+ * `purpose`: what is not said is a payment, refused while the sync is not
+ * running (`platform.sync_not_ready`) before `grant` is used.
  */
-export function platformMoveToCore(walletId: string, amount: WithdrawAmount, to: string, exitOf: string | null, grant: string, progressId: number | null): Promise<MoveToCoreOutcome> {
-  return invoke<MoveToCoreOutcome>("platform_move_to_core", { walletId, amount, to, exitOf, grant, progressId });
+export function platformMoveToCore(walletId: string, amount: WithdrawAmount, to: string, exitOf: string | null, grant: string, progressId: number | null, purpose: MovePurposeName | null): Promise<MoveToCoreOutcome> {
+  return invoke<MoveToCoreOutcome>("platform_move_to_core", { walletId, amount, to, exitOf, grant, progressId, purpose });
 }
 
 /**
@@ -3236,9 +3268,11 @@ export function unshieldQuote(walletId: string, credits: string, to: string | nu
 
 /**
  * Shielded → Core: withdraws `credits` to `to` under `grant`.
+ * `purpose`: what is not said is a payment, refused while the sync is not
+ * running (`platform.sync_not_ready`) before `grant` is used.
  */
-export function unshieldToCore(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean, progressId: number | null): Promise<ShieldedSpendOutcome> {
-  return invoke<ShieldedSpendOutcome>("unshield_to_core", { walletId, credits, to, grant, confirmUnrecorded, progressId });
+export function unshieldToCore(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean, progressId: number | null, purpose: MovePurposeName | null): Promise<ShieldedSpendOutcome> {
+  return invoke<ShieldedSpendOutcome>("unshield_to_core", { walletId, credits, to, grant, confirmUnrecorded, progressId, purpose });
 }
 
 /**
@@ -3278,9 +3312,12 @@ export function shieldedMost(walletId: string, kind: ShieldedSpendKind): Promise
  * Shielded → the wallet's own Dash wallet or Platform address: moves
  * `credits` as quoted, in one or more transitions, under `grant`.
  * `purchase`: the gift card payment a move to the Dash wallet is for.
+ * `purpose` of any other: what is not said is a payment, refused while
+ * the sync is not running (`platform.sync_not_ready`) before `grant` is
+ * used, as a gift card's is.
  */
-export function shieldedMove(walletId: string, to: ShieldedMoveTo, credits: string, grant: string, confirmUnrecorded: boolean, progressId: number | null, purchase: PurchaseIntent | null): Promise<ShieldedMoveOutcome> {
-  return invoke<ShieldedMoveOutcome>("shielded_move", { walletId, to, credits, grant, confirmUnrecorded, progressId, purchase });
+export function shieldedMove(walletId: string, to: ShieldedMoveTo, credits: string, grant: string, confirmUnrecorded: boolean, progressId: number | null, purchase: PurchaseIntent | null, purpose: MovePurposeName | null): Promise<ShieldedMoveOutcome> {
+  return invoke<ShieldedMoveOutcome>("shielded_move", { walletId, to, credits, grant, confirmUnrecorded, progressId, purchase, purpose });
 }
 
 /**
@@ -5179,10 +5216,11 @@ export function cardsrelayGiftCardMerchant(merchantId: string, name: string): Pr
 }
 
 /**
- * Orders one CardsRelay gift card, refunds to this wallet.
+ * Orders one CardsRelay gift card, refunds to this wallet. `network`:
+ * how it will be paid; the order says which one CardsRelay took.
  */
-export function cardsrelayGiftCardPurchase(walletId: string, merchantId: string, merchantName: string, cents: number, discountBps: number): Promise<CardsRelayOrder> {
-  return invoke<CardsRelayOrder>("cardsrelay_gift_card_purchase", { walletId, merchantId, merchantName, cents, discountBps });
+export function cardsrelayGiftCardPurchase(walletId: string, merchantId: string, merchantName: string, cents: number, discountBps: number, network: CardsRelayNetwork): Promise<CardsRelayOrder> {
+  return invoke<CardsRelayOrder>("cardsrelay_gift_card_purchase", { walletId, merchantId, merchantName, cents, discountBps, network });
 }
 
 /**
@@ -5225,6 +5263,15 @@ export function cardsrelayGiftCardDraft(walletId: string, orderId: string): Prom
  */
 export function cardsrelayGiftCardBroadcast(orderId: string, draft: number, prepared: number): Promise<BroadcastOutcome> {
   return invoke<BroadcastOutcome>("cardsrelay_gift_card_broadcast", { orderId, draft, prepared });
+}
+
+/**
+ * Pays a CardsRelay order's Shielded invoice, once, under a
+ * `platformOp` grant of its quote. `invoice` is the one the user
+ * reviewed: refused, the grant unused, unless the order still asks for it.
+ */
+export function cardsrelayGiftCardPayShielded(walletId: string, orderId: string, invoice: GiftInvoice, grant: string): Promise<BroadcastOutcome> {
+  return invoke<BroadcastOutcome>("cardsrelay_gift_card_pay_shielded", { walletId, orderId, invoice, grant });
 }
 
 /**
@@ -5867,6 +5914,7 @@ export type CommandArgs = {
   set_birth_height: { walletId: string; height: number };
   start_spv: {  };
   stop_spv: {  };
+  payment_sync: {  };
   spv_running: {  };
   spv_state: {  };
   dashpay_startup: { walletId: string };
@@ -5890,6 +5938,8 @@ export type CommandArgs = {
   backup_wallet: { walletId: string; fileName: string; backupPassphrase: string | null };
   restore_backup: { path: string; passphrase: string | null };
   automatic_backups: { walletId: string | null };
+  backups: {  };
+  share_backup: { path: string };
   automatic_backup_failures: {  };
   backup_directory: {  };
   open_backup_directory: {  };
@@ -6017,7 +6067,7 @@ export type CommandArgs = {
   platform_move_to_core_quote: { walletId: string; amount: WithdrawAmount };
   platform_shield_quote: { walletId: string; amount: WithdrawAmount };
   platform_shield: { walletId: string; amount: WithdrawAmount; grant: string };
-  platform_move_to_core: { walletId: string; amount: WithdrawAmount; to: string; exitOf: string | null; grant: string; progressId: number | null };
+  platform_move_to_core: { walletId: string; amount: WithdrawAmount; to: string; exitOf: string | null; grant: string; progressId: number | null; purpose: MovePurposeName | null };
   send_route_quote: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number };
   send_route_start: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number; step1Credits: string; spendGrant: string; grant: string; confirmUnrecorded: boolean };
   send_routes: { walletId: string };
@@ -6065,12 +6115,12 @@ export type CommandArgs = {
   shielded_send_quote: { walletId: string; to: string; credits: string };
   shielded_send: { walletId: string; to: string; credits: string; memo: string | null; grant: string; confirmUnrecorded: boolean; tip: ShieldPayee | null };
   unshield_quote: { walletId: string; credits: string; to: string | null };
-  unshield_to_core: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null };
+  unshield_to_core: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null; purpose: MovePurposeName | null };
   unshield_to_platform_quote: { walletId: string; credits: string; to: string | null };
   unshield_to_platform: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null; topUp: TopUpIntent | null };
   shielded_move_quote: { walletId: string; to: ShieldedMoveTo; credits: string };
   shielded_most: { walletId: string; kind: ShieldedSpendKind };
-  shielded_move: { walletId: string; to: ShieldedMoveTo; credits: string; grant: string; confirmUnrecorded: boolean; progressId: number | null; purchase: PurchaseIntent | null };
+  shielded_move: { walletId: string; to: ShieldedMoveTo; credits: string; grant: string; confirmUnrecorded: boolean; progressId: number | null; purchase: PurchaseIntent | null; purpose: MovePurposeName | null };
   shielded_move_finish: { walletId: string; id: string; grant: string; progressId: number | null };
   shielded_move_dismiss: { walletId: string; id: string };
   stop_purchase_moves: { walletId: string; provider: string; order: string };
@@ -6304,13 +6354,14 @@ export type CommandArgs = {
   cardsrelay_gift_card_merchants: {  };
   cardsrelay_gift_card_logo: { merchantId: string };
   cardsrelay_gift_card_merchant: { merchantId: string; name: string };
-  cardsrelay_gift_card_purchase: { walletId: string; merchantId: string; merchantName: string; cents: number; discountBps: number };
+  cardsrelay_gift_card_purchase: { walletId: string; merchantId: string; merchantName: string; cents: number; discountBps: number; network: CardsRelayNetwork };
   cardsrelay_gift_card_orders: { walletId: string };
   cardsrelay_gift_card_details: { walletId: string; orderId: string };
   cardsrelay_gift_card_open_claim: { walletId: string; orderId: string; card: number; host: string };
   cardsrelay_gift_card_delete_order: { walletId: string; orderId: string };
   cardsrelay_gift_card_draft: { walletId: string; orderId: string };
   cardsrelay_gift_card_broadcast: { orderId: string; draft: number; prepared: number };
+  cardsrelay_gift_card_pay_shielded: { walletId: string; orderId: string; invoice: GiftInvoice; grant: string };
   bitrefill_gift_card_account: { walletId: string };
   bitrefill_gift_card_resume: { walletId: string };
   bitrefill_gift_card_sign_in: { walletId: string };
@@ -6513,6 +6564,7 @@ export type CommandResults = {
   set_birth_height: null;
   start_spv: null;
   stop_spv: null;
+  payment_sync: PaymentSyncName;
   spv_running: boolean;
   spv_state: SpvStateName;
   dashpay_startup: DashPayStartupInfo;
@@ -6536,6 +6588,8 @@ export type CommandResults = {
   backup_wallet: BackupSummary;
   restore_backup: Array<string>;
   automatic_backups: Array<BackupSummary>;
+  backups: Array<BackupSummary>;
+  share_backup: SharedBackup;
   automatic_backup_failures: Array<AutomaticBackupFailure>;
   backup_directory: string;
   open_backup_directory: null;
@@ -6957,6 +7011,7 @@ export type CommandResults = {
   cardsrelay_gift_card_delete_order: null;
   cardsrelay_gift_card_draft: number;
   cardsrelay_gift_card_broadcast: BroadcastOutcome;
+  cardsrelay_gift_card_pay_shielded: BroadcastOutcome;
   bitrefill_gift_card_account: BitrefillAccount;
   bitrefill_gift_card_resume: BitrefillAccount;
   bitrefill_gift_card_sign_in: BitrefillAccount;
@@ -7161,6 +7216,7 @@ export const COMMANDS: Record<CommandName, string> = {
   set_birth_height: "chain",
   start_spv: "chain",
   stop_spv: "chain",
+  payment_sync: "chain",
   spv_running: "chain",
   spv_state: "chain",
   dashpay_startup: "chain",
@@ -7184,6 +7240,8 @@ export const COMMANDS: Record<CommandName, string> = {
   backup_wallet: "backup",
   restore_backup: "backup",
   automatic_backups: "backup",
+  backups: "backup",
+  share_backup: "backup",
   automatic_backup_failures: "backup",
   backup_directory: "backup",
   open_backup_directory: "backup",
@@ -7605,6 +7663,7 @@ export const COMMANDS: Record<CommandName, string> = {
   cardsrelay_gift_card_delete_order: "gift_cards",
   cardsrelay_gift_card_draft: "gift_cards",
   cardsrelay_gift_card_broadcast: "gift_cards",
+  cardsrelay_gift_card_pay_shielded: "gift_cards",
   bitrefill_gift_card_account: "gift_cards",
   bitrefill_gift_card_resume: "gift_cards",
   bitrefill_gift_card_sign_in: "gift_cards",
@@ -7914,6 +7973,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "platform.lease_revoked",
   "platform.lease_expired",
   "platform.feature_off",
+  "platform.sync_not_ready",
   "platform.not_implemented",
   "platform.price_changed",
   "platform.not_for_sale",

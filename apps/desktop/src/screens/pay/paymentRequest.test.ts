@@ -87,9 +87,9 @@ describe("payment request copy", () => {
   });
 
   it("says the merchant's answer with the sent payment", () => {
-    expect(ackNote({ kind: "acknowledged", memo: "Thanks" })).toBe("The merchant confirmed the payment: “Thanks”");
-    expect(ackNote({ kind: "acknowledged", memo: null })).toBe("The merchant confirmed the payment.");
-    expect(ackNote({ kind: "notAcknowledged" })).toMatch(/Sent, but the merchant may not have been told/);
+    expect(ackNote({ kind: "acknowledged", memo: "Thanks" })).toEqual({ note: "The merchant confirmed the payment.", memo: "Thanks" });
+    expect(ackNote({ kind: "acknowledged", memo: null })).toEqual({ note: "The merchant confirmed the payment." });
+    expect(ackNote({ kind: "notAcknowledged" })?.note).toMatch(/Sent, but the merchant may not have been told/);
     expect(ackNote({ kind: "noPaymentUrl" })).toBeUndefined();
   });
 

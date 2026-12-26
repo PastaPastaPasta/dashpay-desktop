@@ -649,3 +649,41 @@ describe("a temporary name beside a contested label (DP1-09 D4 reversed)", () =>
     expect(BigInt((await cmd.identities(W))[0].balance!)).toBeLessThan(NAME_CREDITS);
   });
 });
+
+describe("a vote that takes no one new", () => {
+  it("name_availability: closed, over, an end that could not be read, and the wallet's own", async () => {
+    install();
+    expect(await cmd.nameAvailability(W, "nina")).toMatchObject({ kind: "contestOpen", joinable: false });
+    expect(await cmd.nameAvailability(W, "peggy")).toMatchObject({ kind: "contestOpen", endsAt: null, joinable: false });
+    expect(await cmd.nameAvailability(W, "oscar")).toMatchObject({ kind: "contestOpen", endsAt: null, joinable: null });
+    install("dashpay-contest-pending");
+    expect(await cmd.nameAvailability(W, "alice")).toMatchObject({ kind: "contestOpen", joinable: true });
+  });
+
+  it("refuses a start before anything is written or paid", async () => {
+    for (const [label, code] of [["nina", "name.contest_open"], ["peggy", "name.contest_open"], ["oscar", "platform.unavailable"]]) {
+      const f = install();
+      await expect(cmd.startRegistration(W, coreRequest(label), await grant(26_000_000)), label).rejects.toMatchObject({ code });
+      expect(f.world.dashpay).toMatchObject({ registrations: [], assetLocks: 0 });
+    }
+  });
+
+  it("answers the wallet's own contest at no charge, and joins an open one", async () => {
+    const f = install("dashpay-contest-pending");
+    const before = (await cmd.identities(W))[0].balance;
+    const own = f.world.dashpay.status as { label: string; identity: string };
+    expect(await cmd.registerName(W, own.identity, own.label, await grant(0, "22000000000"))).toMatchObject({ kind: "contestStarted" });
+    expect((await cmd.identities(W))[0].balance).toBe(before);
+    install("dashpay-one-username");
+    await expect(cmd.registerName(W, IDENTITY.alice, "nina", await grant(0, "22000000000"))).rejects.toMatchObject({ code: "name.contest_open" });
+    expect(await cmd.registerName(W, IDENTITY.alice, "carol", await grant(0, "22000000000"))).toMatchObject({ kind: "contestStarted" });
+  });
+
+  it("stops a registration that has paid nothing yet, and leaves a paid one its identity", async () => {
+    const f = install();
+    const quote = await cmd.registrationQuote(W, shieldedRequest(LABEL));
+    const unpaid = await cmd.startRegistration(W, shieldedRequest(LABEL, quote.readiness!.denomination!), await grant(0, quote.grant.maxCredits));
+    f.failRegistration(unpaid, "name.contest_open", false);
+    expect(await rowOf(unpaid)).toMatchObject({ phase: "failed", identity: null, fundsCommitted: false, failure: { code: "name.contest_open", retryable: false } });
+  });
+});

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { CoinSelectionSummary, OutPoint, Utxo } from "../api/generated/types";
 import { appError, settle, WALLET_A } from "../onboarding/testWorld";
 import { failureText } from "../onboarding/model";
-import { notSelectable, outpointKey } from "../screens/pay/model";
+import { notPayable, notSelectable, outpointKey } from "../screens/pay/model";
 import { CoinSelectionModel, CoinText, coinLabel, coinStatus, columnTitle, copyText, sortCoins } from "./coins";
 
 const txid = (n: number) => n.toString(16).padStart(64, "0");
@@ -30,6 +30,7 @@ function utxo(n: number, amount: number, patch: Partial<Utxo> = {}): Utxo {
     isCoinbase: false,
     coinjoinDenominated: false,
     coinjoinRounds: null,
+    coinjoinAccount: false,
     spendable: true,
     excluded: null,
     pendingUnproven: false,
@@ -89,7 +90,16 @@ describe("Coin Selection (QT-069…074)", () => {
     const mixed = utxo(1, 1_000, { coinjoinRounds: 4 });
     const plain = utxo(2, 2_000);
     expect(coinStatus(mixed)).toBe("4 mixing rounds");
-    expect(sortCoins([mixed, plain], { column: "status", ascending: true }).map(coinStatus)).toEqual(["", "4 mixing rounds"]);
+    expect(sortCoins([mixed, plain], { column: "status", ascending: true }).map((u) => coinStatus(u))).toEqual(["", "4 mixing rounds"]);
+  });
+
+  it("status sorting goes by what a payment's list says of a coin", () => {
+    const joined = utxo(1, 1_000, { coinjoinRounds: 4, coinjoinAccount: true });
+    const change = utxo(2, 2_000, { isChange: true });
+    const locked = utxo(3, 3_000, { userLocked: true, spendable: false });
+    const order = (why?: (u: Utxo) => string | null) => sortCoins([locked, joined, change], { column: "status", ascending: true }, why).map((u) => coinStatus(u, why));
+    expect(order(notPayable)).toEqual(["Change", "CoinJoin coin", "Locked"]);
+    expect(order()).toEqual(["4 mixing rounds", "Change", "Locked"]);
   });
 
   it("QT069_listModeDefaultSortedByAmountDescending", () => {
