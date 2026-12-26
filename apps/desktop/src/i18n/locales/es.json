@@ -6797,6 +6797,7 @@
   "settings.tabs.wallets": "Billeteras",
   "settings.updates.auto": "Buscar actualizaciones automáticamente",
   "settings.updates.autoHint": "Consulta GitHub a diario.",
+  "settings.updates.autoHintCandidates": "Consulta GitHub cada 6 horas.",
   "settings.updates.busy.mixing": "CoinJoin está mezclando. Primero detén la mezcla e inténtalo de nuevo.",
   "settings.updates.busy.payment": "Se está enviando un pago. Inténtalo de nuevo cuando haya salido.",
   "settings.updates.busy.platform": "Aún hay una acción de DashPay en curso. Inténtalo de nuevo cuando termine.",

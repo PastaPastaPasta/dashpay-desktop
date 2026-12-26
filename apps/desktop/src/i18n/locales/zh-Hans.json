@@ -6797,6 +6797,7 @@
   "settings.tabs.wallets": "钱包",
   "settings.updates.auto": "自动检查更新",
   "settings.updates.autoHint": "每天向 GitHub 查询。",
+  "settings.updates.autoHintCandidates": "每 6 小时向 GitHub 查询。",
   "settings.updates.busy.mixing": "CoinJoin 正在混币。请先停止混币，然后重试。",
   "settings.updates.busy.payment": "正在发送一笔付款。请在发送完成后重试。",
   "settings.updates.busy.platform": "一项 DashPay 操作仍在进行。请在完成后重试。",
