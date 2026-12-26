@@ -142,12 +142,14 @@ export function SpendTab({
   const items = useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
   // Provider merchants join only All and Online, unfiltered by Dash, a region or a map viewport:
   // there the directory's gift card stores, read up front, keep the count and the rows from moving.
-  // Without a search they are read everywhere: a favorite leads the list whatever page it is on.
+  // Without a search they are read wherever a favorite or a recent purchase may lead the list from a
+  // later page.
   const sellersJoin = scope !== "nearby" && !activeBounds && filters.payment !== "dash" && !filters.territory;
   const providerRows = catalog.merchants.length > 0 && sellersJoin;
-  const pins = catalog.merchants.length > 0 && filters.payment !== "dash" && !query.trim();
+  const { favorites } = useGiftFavorites(wallet.walletId, network.dirName);
+  const pins = catalog.merchants.length > 0 && filters.payment !== "dash" && !query.trim() && (favorites.size > 0 || catalog.orders.length > 0);
   const stores = useGiftCardStores(net, q, !needsPlace && (providerRows || pins) && storesSellCards);
-  const giftStores = storesSellCards && !needsPlace ? stores.data : NO_STORES;
+  const giftStores = storesSellCards && !needsPlace && filters.payment !== "dash" ? stores.data : NO_STORES;
   const merged = useMemo(
     () =>
       mergeStoreRows(items, !list.hasNextPage, catalog.merchants, {
@@ -173,7 +175,6 @@ export function SpendTab({
   }, [starved, items.length]); // eslint-disable-line react-hooks/exhaustive-deps
   // Favorite gift card merchants lead the list, else the ones bought from lately; a search shows
   // every match in its own order.
-  const { favorites } = useGiftFavorites(wallet.walletId, network.dirName);
   const pinnedHeld = useRef(new Set<string>());
   const sections = useMemo(() => {
     if (query.trim()) return { pinned: [] as StoreRow[], hasFavorites: false, rest: rows };

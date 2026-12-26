@@ -204,7 +204,7 @@ test("a favorite leads Stores though the directory lists it on a page not loaded
   await expect(page.getByTestId("sidebar-explore")).toBeVisible();
   await page.evaluate(() => (window.__dwFixture!.world.explorePageSize = 1));
   await page.getByTestId("sidebar-settings").click();
-  await ctxToggle(page).check({ timeout: 3000 });
+  await ctxToggle(page).check();
   await toStores(page);
   const pinned = page.getByTestId("explore-pinned");
   const hudson = giftRow(page, "hudson market");
@@ -223,6 +223,17 @@ test("a favorite leads Stores though the directory lists it on a page not loaded
   await page.getByTestId("explore-filter-apply").click();
   await expect(pinned.locator(hudson)).toBeVisible();
   await expect(page.getByTestId("explore-merchants").locator("li")).toHaveCount(1);
+
+  // Not among the places that take Dash.
+  await page.getByTestId("explore-filters").click();
+  await page.getByTestId("explore-filter-payment").getByRole("button").nth(1).click();
+  await page.getByTestId("explore-filter-apply").click();
+  await expect(page.getByTestId("explore-more")).toBeVisible();
+  await expect(pinned).toHaveCount(0);
+  await page.getByTestId("explore-filters").click();
+  await page.getByTestId("explore-filter-payment").getByRole("button").nth(0).click();
+  await page.getByTestId("explore-filter-apply").click();
+  await expect(pinned.locator(hudson)).toBeVisible();
 
   // Every page loaded, it is still listed once.
   const more = page.getByTestId("explore-more");
