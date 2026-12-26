@@ -7026,6 +7026,7 @@
   "shell.status.upToDate": "Al día",
   "shell.sync.blocksRead": "Bloques leídos",
   "shell.sync.chainlock": "Último bloque con ChainLock",
+  "shell.sync.checkStuck": "La revisión de los bloques guardados dejó de avanzar. Cierra la app y vuelve a abrirla. Si eso no ayuda, reinicia este dispositivo.",
   "shell.sync.done": "Listo",
   "shell.sync.items.contacts": {"one":"Preparando contactos (queda {count})","other":"Preparando contactos (quedan {count})"},
   "shell.sync.items.contactsPaused": {"one":"{count} contacto aún no está preparado. Se reintentará en unos minutos.","other":"{count} contactos aún no están preparados. Se reintentará en unos minutos."},

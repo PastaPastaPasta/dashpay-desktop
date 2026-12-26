@@ -7026,6 +7026,7 @@
   "shell.status.upToDate": "Güncel",
   "shell.sync.blocksRead": "Okunan blok",
   "shell.sync.chainlock": "En son ChainLocked blok",
+  "shell.sync.checkStuck": "Kayıtlı blokların taranması artık ilerlemiyor. Uygulamayı kapatıp yeniden açın. Bu işe yaramazsa bu cihazı yeniden başlatın.",
   "shell.sync.done": "Bitti",
   "shell.sync.items.contacts": {"one":"Kişiler ayarlanıyor ({count} kaldı)","other":"Kişiler ayarlanıyor ({count} kaldı)"},
   "shell.sync.items.contactsPaused": {"one":"{count} kişi henüz ayarlanmadı. Birkaç dakika içinde yeniden denenecek.","other":"{count} kişi henüz ayarlanmadı. Birkaç dakika içinde yeniden denenecek."},

@@ -7026,6 +7026,7 @@
   "shell.status.upToDate": "Atualizado",
   "shell.sync.blocksRead": "Blocos lidos",
   "shell.sync.chainlock": "Último bloco com ChainLock",
+  "shell.sync.checkStuck": "A verificação dos blocos salvos parou de avançar. Feche o app e abra-o de novo. Se isso não ajudar, reinicie este dispositivo.",
   "shell.sync.done": "Concluído",
   "shell.sync.items.contacts": {"one":"Configurando contatos (falta {count})","other":"Configurando contatos (faltam {count})"},
   "shell.sync.items.contactsPaused": {"one":"{count} contato ainda não está configurado. Nova tentativa em alguns minutos.","other":"{count} contatos ainda não estão configurados. Nova tentativa em alguns minutos."},

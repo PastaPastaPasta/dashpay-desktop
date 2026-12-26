@@ -7026,6 +7026,7 @@
   "shell.status.upToDate": "Aktualne",
   "shell.sync.blocksRead": "Odczytane bloki",
   "shell.sync.chainlock": "Ostatni blok z ChainLock",
+  "shell.sync.checkStuck": "Sprawdzanie zapisanych bloków przestało postępować. Zamknij aplikację i otwórz ją ponownie. Jeśli to nie pomoże, uruchom to urządzenie ponownie.",
   "shell.sync.done": "Gotowe",
   "shell.sync.items.contacts": {"one":"Konfigurowanie kontaktów (pozostało: {count})","few":"Konfigurowanie kontaktów (pozostało: {count})","many":"Konfigurowanie kontaktów (pozostało: {count})","other":"Konfigurowanie kontaktów (pozostało: {count})"},
   "shell.sync.items.contactsPaused": {"one":"{count} kontakt nie jest jeszcze skonfigurowany. Kolejna próba za kilka minut.","few":"{count} kontakty nie są jeszcze skonfigurowane. Kolejna próba za kilka minut.","many":"{count} kontaktów nie jest jeszcze skonfigurowanych. Kolejna próba za kilka minut.","other":"{count} kontaktu nie jest jeszcze skonfigurowane. Kolejna próba za kilka minut."},
