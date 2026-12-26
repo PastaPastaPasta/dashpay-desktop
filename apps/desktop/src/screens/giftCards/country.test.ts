@@ -29,8 +29,8 @@ describe("the country Stores lists", () => {
   async function start(region: string | undefined, language = "en-US") {
     vi.resetModules();
     vi.stubGlobal("navigator", { languages: [language], language, userAgent: "" });
-    const { device, installDeviceBridge } = await import("../../app/device");
-    installDeviceBridge({ ...device, info: { ...device.info, region } });
+    const { installDeviceBridge, webDeviceInfo } = await import("../../app/device");
+    installDeviceBridge({ info: { ...webDeviceInfo("", ""), region } });
     return import("./country");
   }
 
