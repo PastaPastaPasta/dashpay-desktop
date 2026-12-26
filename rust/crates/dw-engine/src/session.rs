@@ -640,6 +640,9 @@ pub struct NetworkSession {
     /// Tests: how often SPV was started again by itself.
     #[cfg(test)]
     pub(crate) spv_revived: AtomicU64,
+    /// Tests: the watch waits here before it starts SPV again.
+    #[cfg(test)]
+    pub(crate) pause_revive: Mutex<Option<Arc<crate::coins::TestPause>>>,
     /// The replacement client's run that needs pending-send replay, or zero.
     pub(crate) rebroadcast_replay: AtomicU64,
     pub(crate) rebroadcast_replay_gate: tokio::sync::Mutex<()>,
@@ -1276,6 +1279,8 @@ impl NetworkSession {
             spv_ended: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]
             spv_revived: AtomicU64::new(0),
+            #[cfg(test)]
+            pause_revive: Mutex::default(),
             rebroadcast_replay: AtomicU64::new(0),
             rebroadcast_replay_gate: tokio::sync::Mutex::new(()),
             coinjoin: crate::coinjoin::CoinJoinRuntime::new(coinjoin_settings),
@@ -1836,6 +1841,27 @@ impl NetworkSession {
         Ok(())
     }
 
+    /// Each open wallet follows the chain from its scan's place, or from where
+    /// a replay stands, also when recent blocks are replaced. The hub reads it
+    /// at that height under the same lock, which is how it finds a fork
+    /// ([`SessionHub::detect_truncation`]).
+    pub(crate) async fn follow_forks(&self, manager: &Manager) {
+        use platform_wallet::key_wallet_manager::WalletInterface;
+        let wm = manager.wallet_manager_arc();
+        let mut wm = wm.write().await;
+        let behind: Vec<_> = (wm.get_all_wallet_infos().iter())
+            .map(|(id, info)| (*id, &info.core_wallet))
+            .filter(|(_, core)| core.last_processed_height() < core.synced_height())
+            .map(|(id, core)| (id, core.synced_height()))
+            .collect();
+        for (id, scanned) in behind {
+            wm.update_wallet_last_processed_height(&id, scanned);
+            if let Some(info) = wm.get_wallet_info(&id) {
+                self.hub.apply_balance_read(WalletId(id), &info.core_wallet);
+            }
+        }
+    }
+
     /// Starts dash-spv on chain data just checked ([`Self::check_chain_data`]).
     async fn open_spv(&self, manager: &Manager) -> Result<(), EngineError> {
         let config = self.spv_config()?;
@@ -1847,6 +1873,7 @@ impl NetworkSession {
         .await??;
         let spv = manager.spv_arc();
         self.live()?.replay.scan_starts(manager).await;
+        self.follow_forks(manager).await;
         self.hub.tracker().check_opens(opening);
         if let Some(checkpoint) = CheckpointManager::for_network(config.network)
             .checkpoints()
