@@ -80,7 +80,7 @@ Latest. It needs no candidate: cut one (`vX.Y.Z-rc.N`) for a bigger change that 
 **One command does it**, from an up-to-date checkout of `main`:
 
 ```sh
-ci/release/ship.sh vX.Y.Z --repo dashpay/dashpay-desktop --commit <full SHA on main> --azure   # repeat --azure on every call
+ci/release/ship.sh vX.Y.Z --repo dashpay/dashpay-desktop --commit <full SHA on main> --azure   # after the Azure pin is on main; repeat --azure on every call
 ```
 
 Each call reads the state from GitHub, does every step that is ready, and says what it waits for. It keeps no notes of

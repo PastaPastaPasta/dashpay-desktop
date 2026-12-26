@@ -230,6 +230,9 @@ jobs:
             --jsign-storepass-env AZURE_SIGNING_TOKEN --tsa http://timestamp.acs.microsoft.com
             --ca-file docs/release/windows-ca.pem)
           ci/release/sign-windows.sh "${args[@]}"
+      - name: Clear the Azure CLI session
+        if: ${{ always() && inputs.windows_sig_ref == '' }}
+        run: az account clear || true
       - name: Attach the Windows signature from detached-sigs/${{ inputs.tag }}
         if: ${{ inputs.windows_sig_ref != '' }}
         env:

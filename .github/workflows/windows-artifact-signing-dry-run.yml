@@ -42,12 +42,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ inputs.release_run_id }}
         run: |
-          run_json=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json workflowName,path,headBranch,headRepository,event,status,conclusion)
-          [[ "$(jq -r .workflowName <<<"$run_json")" == "Release" ]] || { echo "::error::release_run_id must name the Release workflow" >&2; exit 1; }
+          run_json=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")
           [[ "$(jq -r .path <<<"$run_json")" == ".github/workflows/release.yml" ]] || { echo "::error::release_run_id must use .github/workflows/release.yml" >&2; exit 1; }
-          [[ "$(jq -r .headBranch <<<"$run_json")" == "main" ]] || { echo "::error::release_run_id must be a main run" >&2; exit 1; }
-          [[ "$(jq -r .headRepository.nameWithOwner <<<"$run_json")" == "$GITHUB_REPOSITORY" ]] || { echo "::error::release_run_id must belong to $GITHUB_REPOSITORY" >&2; exit 1; }
-          [[ "$(jq -r .event <<<"$run_json")" == "push" ]] || { echo "::error::release_run_id must be a push run" >&2; exit 1; }
+          [[ "$(jq -r .head_branch <<<"$run_json")" == "main" ]] || { echo "::error::release_run_id must be a main run" >&2; exit 1; }
+          [[ "$(jq -r .head_repository.full_name <<<"$run_json")" == "$GITHUB_REPOSITORY" ]] || { echo "::error::release_run_id must belong to $GITHUB_REPOSITORY" >&2; exit 1; }
+          [[ "$(jq -r .event <<<"$run_json")" == "schedule" || "$(jq -r .event <<<"$run_json")" == "workflow_dispatch" ]] || {
+            echo "::error::release_run_id must be a scheduled or manually dispatched Release run" >&2
+            exit 1
+          }
           [[ "$(jq -r .status <<<"$run_json")" == "completed" && "$(jq -r .conclusion <<<"$run_json")" == "success" ]] || {
             echo "::error::release_run_id must be a successful completed Release run" >&2
             exit 1
@@ -94,7 +96,16 @@ jobs:
           if ($eku -notcontains '1.3.6.1.5.5.7.3.3') {
             throw "The signer certificate has no Code Signing EKU"
           }
-          if ($signature.Status -notin @('Valid', 'NotTrusted')) {
+          if ($signature.Status -eq 'UnknownError') {
+            $chain = New-Object System.Security.Cryptography.X509Certificates.X509Chain
+            $chain.ChainPolicy.RevocationMode = [System.Security.Cryptography.X509Certificates.X509RevocationMode]::NoCheck
+            $chain.Build($signature.SignerCertificate) | Out-Null
+            $chainFlags = $chain.ChainStatus | ForEach-Object { $_.Status.ToString() }
+            if ($signature.SignerCertificate.NotAfter -lt (Get-Date) -or
+                ($chainFlags -notcontains 'UntrustedRoot' -and $chainFlags -notcontains 'PartialChain')) {
+              throw "Artifact Signing returned an untrusted certificate with an unexpected chain: $($signature.StatusMessage) [$($chainFlags -join ', ')]"
+            }
+          } elseif ($signature.Status -ne 'Valid') {
             throw "Artifact Signing returned unexpected status $($signature.Status): $($signature.StatusMessage)"
           }
           if ($null -eq $signature.TimeStamperCertificate) {

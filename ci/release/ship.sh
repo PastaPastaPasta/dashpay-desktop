@@ -223,8 +223,10 @@ if [[ -z "$release" ]]; then
   read -r status conclusion signed _ title <<< "$line"
   if [[ -z "${signed:-}" || "$again" == sign && "$status" == completed ]]; then
     require_no_hold
+    win_input=$win
+    ((azure)) && win_input=
     start "the signing run" release-sign-stable.yml main "event=workflow_dispatch&branch=main" "$signing" "${signed:-}" \
-      -f tag="$tag" -f tag_sha="$sha" -f release_run_id="$build" -f windows_sig_ref="$win" -f route=prerelease
+      -f tag="$tag" -f tag_sha="$sha" -f release_run_id="$build" -f windows_sig_ref="$win_input" -f route=prerelease
     stop 11 "it needs the approval of the second account, for commit $sha. Its list: docs/release/STABLE-SIGNING.md, \"What the approver checks\""
   fi
   [[ "$title" == *" for a pre-release, build $build, Windows signature "* ]] ||
