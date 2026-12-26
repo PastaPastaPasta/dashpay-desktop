@@ -14,6 +14,9 @@ export const CARDSRELAY_NETWORKS: readonly string[] = ["mainnet", "testnet"];
  * kept or paid, and the new price is read. */
 export const CARDSRELAY_PRICE_CHANGED = "CardsRelay changed this card's price. Check the new one and try again.";
 
+/** dw-app's refusal (cardsrelay.rs) when a card isn't in the currency the user was shown: no order is made. */
+export const CARDSRELAY_CURRENCY_CHANGED = "CardsRelay changed this card's currency. Close the card and open it again.";
+
 export interface CountryOption {
   code: string;
   name: string;
@@ -53,8 +56,11 @@ export const SUPPORTED_COUNTRIES: readonly CountryOption[] = [
   { code: "AE", name: "United Arab Emirates", currency: "AED" },
 ];
 
-/** Ends the key of a CardsRelay card listed beside a card of the same name in another currency. */
-export const BESIDE = "#cardsrelay";
+/** The key of a CardsRelay card listed beside a card of the same name in another currency. */
+const besideKey = (nameKey: string, currency: string) => `${nameKey}#cardsrelay${currency === "USD" ? "" : `:${currency}`}`;
+
+/** A row's key without what sets a CardsRelay card apart from one of the same name in another currency. */
+export const withoutBeside = (key: string) => key.replace(/#cardsrelay(?::[A-Z]{3})?$/, "");
 
 /** The country CardsRelay gives a card that works anywhere. */
 export const ANYWHERE = "GLOBAL";
@@ -166,6 +172,7 @@ export type ProviderOffer =
   | {
       provider: "cardsrelay";
       merchantId: string;
+      currency: string;
       /** An order for it can ask to be paid from Shielded (off on mainnet for now). */
       shielded: boolean;
       discountBps: number;
@@ -458,7 +465,7 @@ export function mergeMerchants(
     if (!nameKey) continue;
     // Beside a card of the same name in another currency, a row of its own: it is a different card.
     const taken = byKey.get(nameKey);
-    const key = taken && taken.currency !== "USD" ? `${nameKey}${BESIDE}` : nameKey;
+    const key = taken && taken.currency !== cr.currency ? besideKey(nameKey, cr.currency) : nameKey;
     const existing = byKey.get(key);
     if (existing) {
       if (existing.cardsrelayOffers.length === 0 && (existing.ctxOffers.length > 0 || existing.piggy || existing.bitrefill)) {
@@ -473,7 +480,7 @@ export function mergeMerchants(
       byKey.set(key, {
         key,
         name: cleaned,
-        currency: "USD",
+        currency: cr.currency,
         bestDiscountBps: cr.discountBps,
         minCents: null,
         maxCents: null,
@@ -678,9 +685,10 @@ export function pickOffersForAmount(
     offers.push({
       provider: "cardsrelay",
       merchantId: relayed.id,
+      currency: relayed.currency,
       shielded: relayed.shielded,
       discountBps: relayed.discountBps,
-      paymentCents: discountedCents(cents, relayed.discountBps),
+      paymentCents: discountedCents(cents, relayed.discountBps, Math.ceil),
       instantDelivery: !relayed.delayed,
       signedIn: Boolean(signedIn.cardsrelay),
     });
@@ -872,10 +880,10 @@ export function amountProblem(
   return null;
 }
 
-export function discountedCents(cents: number, discountBps: number): number {
+export function discountedCents(cents: number, discountBps: number, round = Math.round): number {
   const clamped = Math.max(-9_999, Math.min(9_999, Math.round(discountBps)));
   if (clamped === 0) return cents;
-  return Math.round((cents * (10_000 - clamped)) / 10_000);
+  return round((cents * (10_000 - clamped)) / 10_000);
 }
 
 export function savingsCents(cents: number, discountBps: number): number {
@@ -1284,7 +1292,7 @@ export function combineOrders(
       id: o.id,
       rejected: o.status === "rejected",
       merchantName: cleanOrderMerchantName(o.merchantName || o.id),
-      currency: "USD",
+      currency: o.currency,
       cents: o.cents,
       paymentCents: o.paymentCents,
       expiresAt: o.expiresAt,

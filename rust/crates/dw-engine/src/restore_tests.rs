@@ -6127,6 +6127,125 @@ fn a_filter_file_missing_at_a_later_start_is_found() {
     }
 }
 
+/// A start raises a wallet's processed height to its scan's place, and no
+/// further: not above where a replay stands, and not to a block above the scan,
+/// which a run that was ended had processed. Nothing else changes, with no peer
+/// to sync from.
+#[test]
+fn a_start_raises_the_processed_height_to_the_scans_place() {
+    use platform_wallet::changeset::{
+        CoreChangeSet, PlatformWalletChangeSet, PlatformWalletPersistence,
+    };
+    for (processed, replay, raised) in [
+        (2_000, None, 7_000),
+        (2_000, Some(3_000), 3_000),
+        (7_100, None, 7_100),
+        (7_000, Some(3_000), 7_000),
+        (7_000, None, 7_000),
+    ] {
+        let case = format!("{processed}, {replay:?}");
+        let dir = tempfile::tempdir().unwrap();
+        let told = Arc::new(Told::default());
+        let (engine, session) = open_engine_heard(dir.path().join("data"), offline(), told.clone());
+        create_vault(&engine, &session);
+        let id = import_from_genesis(&engine, &session);
+        let live = session.live().unwrap();
+        let changeset = PlatformWalletChangeSet {
+            core: Some(CoreChangeSet {
+                last_processed_height: Some(processed),
+                synced_height: Some(7_000),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        live.store.store(id.0, changeset).unwrap();
+        live.store.flush(id.0).unwrap();
+        if let Some(reached) = replay {
+            engine
+                .block_on(live.replay.note_rewind(id, reached, 7_000, 0))
+                .unwrap();
+        }
+        engine.block_on(live.replay.settled());
+        drop(live);
+        let session = reopen(&engine, session);
+        let heights = || {
+            let manager = session.manager().unwrap();
+            let wm = manager.wallet_manager_arc();
+            let wm = engine.block_on(wm.read());
+            let core = &wm.get_wallet_info(&id.0).unwrap().core_wallet;
+            (core.last_processed_height(), core.synced_height())
+        };
+        let hub_height = || session.hub.wallet_state(&id).unwrap().processed_height;
+        let seen = || {
+            let state = session.wallet_scan_height(&id);
+            let record = replay_record(&engine, &session, id);
+            (state, record, session.balances(&id).unwrap(), told.times())
+        };
+        let scanned = replay.unwrap_or(7_000);
+        assert_eq!(heights(), (processed, scanned), "{case}");
+        let before = seen();
+        assert_eq!(before.1, replay.map(|reached| (reached, 7_000)), "{case}");
+        for _ in 0..2 {
+            start_offline_spv(&engine, &session);
+            assert_eq!(heights(), (raised, scanned), "{case}");
+            assert_eq!(hub_height(), raised, "{case}");
+            engine.block_on(session.stop_spv()).unwrap();
+            assert_eq!(seen(), before, "{case}");
+        }
+        if replay.is_none() {
+            start_offline_spv(&engine, &session);
+            engine.block_on(session.unload_wallet(id)).unwrap();
+            engine.block_on(session.load_wallet(id)).unwrap();
+            assert_eq!(
+                heights(),
+                (raised, scanned),
+                "{case}, opened while SPV runs"
+            );
+            assert_eq!(hub_height(), raised, "{case}, opened while SPV runs");
+            engine.block_on(session.stop_spv()).unwrap();
+        }
+    }
+}
+
+/// A deletion that ended after the headers can leave filters without a file
+/// missing among them, where no headers are stored. The next start deletes all
+/// of it. The wallet, scanned long before, goes back over its last blocks as
+/// after any deletion of the headers, and hears of nothing.
+#[test]
+fn filters_left_without_headers_go_at_the_next_start() {
+    use crate::chain_gaps::tests::{numbers, write_unchecked};
+    for left in [&[0u32, 1][..], &[2, 3], &[0, 1, 2, 3], &[0, 3]] {
+        let dir = tempfile::tempdir().unwrap();
+        let told = Arc::new(Told::default());
+        let (engine, session) = open_engine_heard(dir.path().join("data"), offline(), told.clone());
+        create_vault(&engine, &session);
+        let id = import_from_genesis(&engine, &session);
+        store_checkpoint(&engine, &session, id, 7_000);
+        let data = session.data_dir().to_path_buf();
+        write_unchecked(&data, 4);
+        start_offline_spv(&engine, &session);
+        engine.block_on(session.stop_spv()).unwrap();
+        assert_eq!(numbers(&data), [0, 1, 2, 3]);
+        assert_eq!(replay_record(&engine, &session, id), None);
+
+        std::fs::remove_dir_all(data.join("spv/block_headers")).unwrap();
+        for number in (0..4).filter(|number| !left.contains(number)) {
+            let file = format!("spv/filters/segment_{number:06}.dat");
+            std::fs::remove_file(data.join(file)).unwrap();
+        }
+        let session = reopen(&engine, session);
+        for _ in 0..2 {
+            start_offline_spv(&engine, &session);
+            engine.block_on(session.stop_spv()).unwrap();
+            assert!(numbers(&data).is_empty(), "{left:?}");
+            let back = Some((6_900, 7_000));
+            assert_eq!(replay_record(&engine, &session, id), back, "{left:?}");
+            assert!(data.join("spv/block_headers/segment_000000.dat").exists());
+        }
+        assert_eq!(told.times(), 0, "{left:?}");
+    }
+}
+
 /// dash-spv refuses a second client beside a running one: the start went on only
 /// because the chain data's check, which finds nothing here, stopped the first.
 #[test]

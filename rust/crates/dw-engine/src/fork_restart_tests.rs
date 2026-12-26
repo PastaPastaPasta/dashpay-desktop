@@ -414,3 +414,57 @@ fn a_payment_a_fork_took_out_with_a_verified_lock_stays_locked() {
         ))
     ));
 }
+
+/// A wallet with one payment, scanned to [`SCANNED`], in a session opened since.
+fn scanned_and_opened_again() -> (tempfile::TempDir, Engine, Arc<NetworkSession>, WalletId) {
+    let (dir, engine, session, id) = engine_wallet();
+    let to = fresh_address(&engine, &session, id);
+    let paid = funding(7, std::slice::from_ref(&to), COIN);
+    mined(&engine, &session, id, FUNDED_AT, vec![paid.clone()]);
+    wait_stored(&session, id, &[paid.txid()]);
+    super::deliver(&engine, &session, id, move |wm| {
+        Box::pin(async move {
+            use platform_wallet::key_wallet_manager::WalletInterface;
+            wm.update_wallet_synced_height(&id.0, SCANNED);
+        })
+    });
+    let db = session.data_dir().join(crate::session::WALLET_DB_FILE);
+    eventually("the scan's height is stored", || {
+        crate::store::stored_heights(&db, &id.0).unwrap().0 == Some(SCANNED)
+    });
+    let session = reopen(&engine, session);
+    assert_eq!(heights(&engine, &session, id), (FUNDED_AT, SCANNED));
+    (dir, engine, session, id)
+}
+
+const SCANNED: u32 = FUNDED_AT + 150;
+
+/// The wallet's processed height and its scan's.
+fn heights(engine: &Engine, session: &NetworkSession, id: WalletId) -> (u32, u32) {
+    use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
+    let manager = session.manager().unwrap();
+    let wm = manager.wallet_manager_arc();
+    let wm = engine.block_on(wm.read());
+    let core = &wm.get_wallet_info(&id.0).unwrap().core_wallet;
+    (core.last_processed_height(), core.synced_height())
+}
+
+/// A close finds a fork that no event told of, and the next open scans from it.
+#[test]
+fn a_close_after_a_fork_without_an_event_keeps_the_way_back() {
+    let (_dir, engine, session, id) = scanned_and_opened_again();
+    super::own_spend_disk_tests::start_offline_spv(&engine, &session);
+    assert_eq!(heights(&engine, &session, id), (SCANNED, SCANNED));
+    engine.block_on(session.stop_spv()).unwrap();
+    let fork = SCANNED - 5;
+    engine.block_on(async {
+        use platform_wallet::key_wallet_manager::WalletInterface;
+        let wm = session.manager().unwrap().wallet_manager_arc();
+        wm.write().await.truncate_above(fork).unwrap();
+    });
+    assert_eq!(heights(&engine, &session, id), (fork, fork));
+    let session = reopen(&engine, session);
+    let record = engine.block_on(session.live().unwrap().replay.get(id));
+    assert_eq!(record.unwrap().map(|r| r.reached), Some(fork));
+    assert_eq!(heights(&engine, &session, id).1, fork);
+}
