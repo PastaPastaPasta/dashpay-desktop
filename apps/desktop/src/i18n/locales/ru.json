@@ -4953,6 +4953,7 @@
   "native.desktop.dialogs.quit": "Выйти",
   "native.desktop.dialogs.stoppedText": "Часть DashPay Desktop, отображающая окно, несколько раз неожиданно остановилась, поэтому DashPay Desktop должен закрыться.\n\nНичего из вашего кошелька не потеряно. Запустите DashPay Desktop снова. Если это повторяется, запустите его из терминала, чтобы увидеть ошибку.",
   "native.desktop.dialogs.stoppedTitle": "DashPay Desktop неожиданно остановился",
+  "native.desktop.files.allFiles": "Все файлы",
   "native.desktop.files.backUpWallet": "Создать копию кошелька",
   "native.desktop.files.chooseAProfilePicture": "Выбор фото профиля",
   "native.desktop.files.commaSeparatedFile": "Файл с разделителями-запятыми",
@@ -5214,10 +5215,13 @@
   "onboarding.failure.compat.invalid_key_material": "Ключевые данные недействительны.",
   "onboarding.failure.compat.network_mismatch": "Ключи в этом файле из другой сети.",
   "onboarding.failure.compat.no_hd_chain": "В этом файле нет HD-кошелька, а DashPay Desktop импортирует только HD-кошельки. Откройте кошелёк в Dash Core, затем отправьте его средства на адрес из раздела «Получить» в DashPay Desktop.",
+  "onboarding.failure.compat.no_private_keys": "В этом кошельке нет закрытых ключей для импорта.",
   "onboarding.failure.compat.not_flushed": "Dash Core не успел дописать этот wallet.dat. Закройте Dash Core или откройте и снова закройте его. Затем выберите файл ещё раз или сделайте новую копию.",
   "onboarding.failure.compat.passphrase_required": "Этот wallet.dat зашифрован: введите его парольную фразу.",
   "onboarding.failure.compat.too_many_plain_keys": "В этом wallet.dat больше отдельных ключей, чем может проверить DashPay Desktop. Откройте его в Dash Core, затем отправьте средства на адрес из раздела «Получить» в DashPay Desktop.",
   "onboarding.failure.compat.unsupported_format": "DashPay Desktop не может читать файлы такого типа.",
+  "onboarding.failure.compat.unsupported_hd_material": "DashPay Desktop не может восстановить такой HD-кошелёк. Откройте его в Dash Core и отправьте средства на адрес из раздела «Получить» в DashPay Desktop.",
+  "onboarding.failure.compat.unsupported_hd_material@mobile": "DashPay не может восстановить такой HD-кошелёк. Откройте его в Dash Core и отправьте средства на адрес из раздела «Получить» в DashPay.",
   "onboarding.failure.compat.wallet_too_large": "В этом кошельке используется более 100 000 адресов подряд — больше, чем импортирует DashPay Desktop. Откройте его в Dash Core, затем отправьте средства на адрес из раздела «Получить» в DashPay Desktop.",
   "onboarding.failure.compat.watch_only": "В кошельке только для просмотра нет ключей для экспорта.",
   "onboarding.failure.compat.wrong_passphrase": "Эта парольная фраза не открывает этот wallet.dat.",
@@ -8405,8 +8409,5 @@
   "walletconnect.verify.domainMismatch": "Домен не совпадает",
   "walletconnect.verify.scam": "Отмечено как подозрительное",
   "walletconnect.verify.unverified": "Домен не проверен",
-  "walletconnect.verify.verified": "Домен проверен",
-  "onboarding.failure.compat.no_private_keys": "В этом кошельке нет закрытых ключей для импорта.",
-  "onboarding.failure.compat.unsupported_hd_material": "DashPay Desktop не может восстановить такой HD-кошелёк. Откройте его в Dash Core и отправьте средства на адрес из раздела «Получить» в DashPay Desktop.",
-  "native.desktop.files.allFiles": "Все файлы"
+  "walletconnect.verify.verified": "Домен проверен"
 }

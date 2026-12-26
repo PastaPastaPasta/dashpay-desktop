@@ -4953,6 +4953,7 @@
   "native.desktop.dialogs.quit": "Beenden",
   "native.desktop.dialogs.stoppedText": "Der Teil von DashPay Desktop, der das Fenster zeichnet, wurde mehr als einmal unerwartet beendet, daher muss DashPay Desktop geschlossen werden.\n\nIn deiner Wallet ist nichts verloren gegangen. Starte DashPay Desktop erneut. Wenn das wiederholt passiert, starte es aus einem Terminal, um den Fehler zu sehen.",
   "native.desktop.dialogs.stoppedTitle": "DashPay Desktop wurde unerwartet beendet",
+  "native.desktop.files.allFiles": "Alle Dateien",
   "native.desktop.files.backUpWallet": "Wallet sichern",
   "native.desktop.files.chooseAProfilePicture": "Profilbild wählen",
   "native.desktop.files.commaSeparatedFile": "Kommagetrennte Datei",
@@ -5214,10 +5215,13 @@
   "onboarding.failure.compat.invalid_key_material": "Die Schlüsseldaten sind ungültig.",
   "onboarding.failure.compat.network_mismatch": "Die Schlüssel in dieser Datei stammen aus einem anderen Netzwerk.",
   "onboarding.failure.compat.no_hd_chain": "Diese Datei hat keine HD-Wallet, und DashPay Desktop importiert nur HD-Wallets. Öffne die Wallet in Dash Core und sende dann ihr Guthaben an eine Adresse aus „Empfangen“ in DashPay Desktop.",
+  "onboarding.failure.compat.no_private_keys": "Diese Wallet enthält keine privaten Schlüssel zum Importieren.",
   "onboarding.failure.compat.not_flushed": "Dash Core hatte diese wallet.dat noch nicht fertig geschrieben. Schließe Dash Core oder öffne es und schließe es wieder. Wähle dann die Datei erneut aus oder erstelle eine neue Kopie.",
   "onboarding.failure.compat.passphrase_required": "Diese wallet.dat ist verschlüsselt: Gib ihre Passphrase ein.",
   "onboarding.failure.compat.too_many_plain_keys": "Diese wallet.dat hat mehr einzelne Schlüssel, als DashPay Desktop prüfen kann. Öffne sie in Dash Core und sende dann das Guthaben an eine Adresse aus „Empfangen“ in DashPay Desktop.",
   "onboarding.failure.compat.unsupported_format": "DashPay Desktop kann diese Art von Datei nicht lesen.",
+  "onboarding.failure.compat.unsupported_hd_material": "DashPay Desktop kann diese Art von HD-Wallet nicht wiederherstellen. Öffne sie in Dash Core und sende ihr Guthaben an eine Adresse unter Empfangen in DashPay Desktop.",
+  "onboarding.failure.compat.unsupported_hd_material@mobile": "DashPay kann diese Art von HD-Wallet nicht wiederherstellen. Öffne sie in Dash Core und sende ihr Guthaben an eine Adresse unter Empfangen in DashPay.",
   "onboarding.failure.compat.wallet_too_large": "Diese Wallet verwendet mehr als 100.000 Adressen nacheinander, mehr als DashPay Desktop importiert. Öffne sie in Dash Core und sende dann das Guthaben an eine Adresse aus „Empfangen“ in DashPay Desktop.",
   "onboarding.failure.compat.watch_only": "Eine Nur-Lese-Wallet hat keine Schlüssel zum Exportieren.",
   "onboarding.failure.compat.wrong_passphrase": "Die Passphrase öffnet diese wallet.dat nicht.",
@@ -8405,8 +8409,5 @@
   "walletconnect.verify.domainMismatch": "Domain stimmt nicht überein",
   "walletconnect.verify.scam": "Als verdächtig markiert",
   "walletconnect.verify.unverified": "Domain nicht verifiziert",
-  "walletconnect.verify.verified": "Verifizierte Domain",
-  "onboarding.failure.compat.no_private_keys": "Diese Wallet enthält keine privaten Schlüssel zum Importieren.",
-  "onboarding.failure.compat.unsupported_hd_material": "DashPay Desktop kann diese Art von HD-Wallet nicht wiederherstellen. Öffne sie in Dash Core und sende ihr Guthaben an eine Adresse unter Empfangen in DashPay Desktop.",
-  "native.desktop.files.allFiles": "Alle Dateien"
+  "walletconnect.verify.verified": "Verifizierte Domain"
 }

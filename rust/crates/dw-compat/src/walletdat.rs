@@ -459,16 +459,26 @@ impl SqliteWallet {
         if !self.is_descriptor_wallet() {
             return self.legacy_hd_root(passphrase);
         }
-        let record = self
-            .external_descriptor()
-            .ok_or(WalletDatError::NoPrivateKeys)?;
+        let Some(record) = self.external_descriptor() else {
+            return Err(if self.keys.is_empty() {
+                WalletDatError::NoPrivateKeys
+            } else {
+                WalletDatError::NoHdChain
+            });
+        };
         let external = PkhDescriptor::parse(&record.descriptor)
             .map_err(|e| WalletDatError::Unsupported(e.to_string()))?;
         let key = self
             .keys
             .iter()
             .find(|k| k.descriptor_id == record.id)
-            .ok_or(WalletDatError::NoPrivateKeys)?;
+            .ok_or_else(|| {
+                if self.keys.is_empty() {
+                    WalletDatError::NoPrivateKeys
+                } else {
+                    WalletDatError::NoHdChain
+                }
+            })?;
         let master = if key.encrypted {
             let pw = passphrase.ok_or(WalletDatError::PassphraseRequired)?;
             Some(self.master_key(pw, key)?)
@@ -2005,10 +2015,13 @@ mod tests {
         std::fs::copy(vector("desc_plain.dat"), &path).unwrap();
         let conn = rusqlite::Connection::open(&path).unwrap();
         conn.execute(
-            "DELETE FROM main WHERE key LIKE ?1",
+            "DELETE FROM main WHERE hex(key) LIKE ?1",
             rusqlite::params![format!(
                 "{}%",
-                String::from_utf8_lossy(&db_key("walletdescriptorkey"))
+                db_key("walletdescriptorkey")
+                    .iter()
+                    .map(|b| format!("{b:02X}"))
+                    .collect::<String>()
             )],
         )
         .unwrap();
@@ -2016,6 +2029,33 @@ mod tests {
         assert_eq!(
             wallet.hd_root(None).unwrap_err(),
             WalletDatError::NoPrivateKeys
+        );
+
+        let imported_path = dir.path().join("imported-key.dat");
+        std::fs::copy(vector("desc_plain.dat"), &imported_path).unwrap();
+        let conn = rusqlite::Connection::open(&imported_path).unwrap();
+        let external: Vec<u8> = conn
+            .query_row(
+                "SELECT value FROM main WHERE key = ?1",
+                rusqlite::params![db_key("activeexternalspk")],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let mut prefix = db_key("walletdescriptorkey");
+        prefix.extend_from_slice(&external);
+        let prefix = prefix
+            .iter()
+            .map(|b| format!("{b:02X}"))
+            .collect::<String>();
+        conn.execute(
+            "DELETE FROM main WHERE hex(key) LIKE ?1",
+            rusqlite::params![format!("{prefix}%")],
+        )
+        .unwrap();
+        let imported = read_sqlite(&imported_path).unwrap();
+        assert_eq!(
+            imported.hd_root(None).unwrap_err(),
+            WalletDatError::NoHdChain
         );
     }
 

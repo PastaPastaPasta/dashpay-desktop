@@ -4953,6 +4953,7 @@
   "native.desktop.dialogs.quit": "Zakończ",
   "native.desktop.dialogs.stoppedText": "Część DashPay Desktop, która rysuje okno, nieoczekiwanie zatrzymała się więcej niż raz, więc DashPay Desktop musi się zamknąć.\n\nNic w Twoim portfelu nie zostało utracone. Uruchom DashPay Desktop ponownie. Jeśli to się powtarza, uruchom go z terminala, aby zobaczyć błąd.",
   "native.desktop.dialogs.stoppedTitle": "DashPay Desktop nieoczekiwanie się zatrzymał",
+  "native.desktop.files.allFiles": "Wszystkie pliki",
   "native.desktop.files.backUpWallet": "Utwórz kopię zapasową portfela",
   "native.desktop.files.chooseAProfilePicture": "Wybierz zdjęcie profilowe",
   "native.desktop.files.commaSeparatedFile": "Plik rozdzielany przecinkami",
@@ -5214,10 +5215,13 @@
   "onboarding.failure.compat.invalid_key_material": "Materiał klucza jest nieprawidłowy.",
   "onboarding.failure.compat.network_mismatch": "Klucze w tym pliku są z innej sieci.",
   "onboarding.failure.compat.no_hd_chain": "Ten plik nie ma portfela HD, a DashPay Desktop importuje tylko portfele HD. Otwórz portfel w Dash Core, a potem wyślij jego środki na adres z ekranu Odbierz w DashPay Desktop.",
+  "onboarding.failure.compat.no_private_keys": "Ten portfel nie ma kluczy prywatnych do zaimportowania.",
   "onboarding.failure.compat.not_flushed": "Dash Core nie skończył zapisywać tego pliku wallet.dat. Zamknij Dash Core albo otwórz go i zamknij ponownie. Potem wybierz plik jeszcze raz lub zrób nową kopię.",
   "onboarding.failure.compat.passphrase_required": "Ten plik wallet.dat jest zaszyfrowany: wpisz jego hasło.",
   "onboarding.failure.compat.too_many_plain_keys": "Ten plik wallet.dat ma więcej samodzielnych kluczy, niż DashPay Desktop może sprawdzić. Otwórz go w Dash Core, a potem wyślij jego środki na adres z ekranu Odbierz w DashPay Desktop.",
   "onboarding.failure.compat.unsupported_format": "DashPay Desktop nie może odczytać tego rodzaju pliku.",
+  "onboarding.failure.compat.unsupported_hd_material": "DashPay Desktop nie może przywrócić tego rodzaju portfela HD. Otwórz go w Dash Core, a następnie wyślij środki na adres z sekcji Odbierz w DashPay Desktop.",
+  "onboarding.failure.compat.unsupported_hd_material@mobile": "DashPay nie może przywrócić tego rodzaju portfela HD. Otwórz go w Dash Core, a następnie wyślij środki na adres z sekcji Odbierz w DashPay.",
   "onboarding.failure.compat.wallet_too_large": "Ten portfel używa ponad 100 000 adresów z rzędu, więcej, niż DashPay Desktop importuje. Otwórz go w Dash Core, a potem wyślij jego środki na adres z ekranu Odbierz w DashPay Desktop.",
   "onboarding.failure.compat.watch_only": "Portfel tylko do podglądu nie ma kluczy do wyeksportowania.",
   "onboarding.failure.compat.wrong_passphrase": "To hasło nie otwiera tego pliku wallet.dat.",
@@ -8405,8 +8409,5 @@
   "walletconnect.verify.domainMismatch": "Niezgodna domena",
   "walletconnect.verify.scam": "Oznaczona jako podejrzana",
   "walletconnect.verify.unverified": "Domena niezweryfikowana",
-  "walletconnect.verify.verified": "Domena zweryfikowana",
-  "onboarding.failure.compat.no_private_keys": "Ten portfel nie ma kluczy prywatnych do zaimportowania.",
-  "onboarding.failure.compat.unsupported_hd_material": "DashPay Desktop nie może przywrócić tego rodzaju portfela HD. Otwórz go w Dash Core, a następnie wyślij środki na adres z sekcji Odbierz w DashPay Desktop.",
-  "native.desktop.files.allFiles": "Wszystkie pliki"
+  "walletconnect.verify.verified": "Domena zweryfikowana"
 }

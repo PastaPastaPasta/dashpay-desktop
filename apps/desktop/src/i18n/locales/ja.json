@@ -4953,6 +4953,7 @@
   "native.desktop.dialogs.quit": "終了",
   "native.desktop.dialogs.stoppedText": "DashPay Desktopのウィンドウを描画する部分が何度も予期せず停止したため、DashPay Desktopを終了する必要があります。\n\nウォレットの中身は何も失われていません。DashPay Desktopをもう一度起動してください。繰り返し起こる場合は、ターミナルから起動してエラーを確認してください。",
   "native.desktop.dialogs.stoppedTitle": "DashPay Desktopが予期せず停止しました",
+  "native.desktop.files.allFiles": "すべてのファイル",
   "native.desktop.files.backUpWallet": "ウォレットをバックアップ",
   "native.desktop.files.chooseAProfilePicture": "プロフィール画像を選択",
   "native.desktop.files.commaSeparatedFile": "カンマ区切りファイル",
@@ -5214,10 +5215,13 @@
   "onboarding.failure.compat.invalid_key_material": "キーのデータが無効です。",
   "onboarding.failure.compat.network_mismatch": "このファイルのキーは別のネットワークのものです。",
   "onboarding.failure.compat.no_hd_chain": "このファイルにはHDウォレットがありません。DashPay DesktopがインポートできるのはHDウォレットだけです。Dash Coreでウォレットを開き、資金をDashPay Desktopの「受取」のアドレスへ送金してください。",
+  "onboarding.failure.compat.no_private_keys": "このウォレットにはインポートできる秘密鍵がありません。",
   "onboarding.failure.compat.not_flushed": "Dash Coreはこのwallet.datの書き込みを完了していませんでした。Dash Coreを終了するか、一度開いてからもう一度終了してください。そのあと、ファイルを選び直すか、新しいコピーを作成してください。",
   "onboarding.failure.compat.passphrase_required": "このwallet.datは暗号化されています。パスフレーズを入力してください。",
   "onboarding.failure.compat.too_many_plain_keys": "このwallet.datには、DashPay Desktopが確認できる数を超える独立したキーがあります。Dash Coreで開き、資金をDashPay Desktopの「受取」のアドレスへ送金してください。",
   "onboarding.failure.compat.unsupported_format": "DashPay Desktopはこの種類のファイルを読み込めません。",
+  "onboarding.failure.compat.unsupported_hd_material": "DashPay Desktop はこの種類の HD ウォレットを復元できません。Dash Core で開き、DashPay Desktop の受取のアドレスに資金を送ってください。",
+  "onboarding.failure.compat.unsupported_hd_material@mobile": "DashPay はこの種類の HD ウォレットを復元できません。Dash Core で開き、DashPay の受取のアドレスに資金を送ってください。",
   "onboarding.failure.compat.wallet_too_large": "このウォレットは100,000件を超える連続したアドレスを使っており、DashPay Desktopがインポートできる上限を超えています。Dash Coreで開き、資金をDashPay Desktopの「受取」のアドレスへ送金してください。",
   "onboarding.failure.compat.watch_only": "閲覧専用ウォレットには、エクスポートできるキーがありません。",
   "onboarding.failure.compat.wrong_passphrase": "このパスフレーズではwallet.datを開けません。",
@@ -8405,8 +8409,5 @@
   "walletconnect.verify.domainMismatch": "ドメイン不一致",
   "walletconnect.verify.scam": "不審と判定",
   "walletconnect.verify.unverified": "ドメイン未確認",
-  "walletconnect.verify.verified": "確認済みのドメイン",
-  "onboarding.failure.compat.no_private_keys": "このウォレットにはインポートできる秘密鍵がありません。",
-  "onboarding.failure.compat.unsupported_hd_material": "DashPay Desktop はこの種類の HD ウォレットを復元できません。Dash Core で開き、DashPay Desktop の受取のアドレスに資金を送ってください。",
-  "native.desktop.files.allFiles": "すべてのファイル"
+  "walletconnect.verify.verified": "確認済みのドメイン"
 }

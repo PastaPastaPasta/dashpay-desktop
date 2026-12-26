@@ -4953,6 +4953,7 @@
   "native.desktop.dialogs.quit": "종료",
   "native.desktop.dialogs.stoppedText": "DashPay Desktop의 창을 그리는 부분이 여러 번 예기치 않게 중지되어 DashPay Desktop을 닫아야 합니다.\n\n지갑에서 잃은 것은 없습니다. DashPay Desktop을 다시 시작하세요. 계속 이런 경우 터미널에서 시작해 오류를 확인하세요.",
   "native.desktop.dialogs.stoppedTitle": "DashPay Desktop이 예기치 않게 중지되었습니다",
+  "native.desktop.files.allFiles": "모든 파일",
   "native.desktop.files.backUpWallet": "지갑 백업",
   "native.desktop.files.chooseAProfilePicture": "프로필 사진 선택",
   "native.desktop.files.commaSeparatedFile": "쉼표로 구분된 파일",
@@ -5214,10 +5215,13 @@
   "onboarding.failure.compat.invalid_key_material": "키 데이터가 유효하지 않습니다.",
   "onboarding.failure.compat.network_mismatch": "이 파일의 키는 다른 네트워크의 것입니다.",
   "onboarding.failure.compat.no_hd_chain": "이 파일에는 HD 지갑이 없으며, DashPay Desktop은 HD 지갑만 가져옵니다. Dash Core에서 지갑을 연 다음, DashPay Desktop의 받기 화면에 있는 주소로 자금을 보내세요.",
+  "onboarding.failure.compat.no_private_keys": "이 지갑에는 가져올 개인 키가 없습니다.",
   "onboarding.failure.compat.not_flushed": "Dash Core가 이 wallet.dat 쓰기를 마치지 못했습니다. Dash Core를 종료하거나, 열었다가 다시 종료하세요. 그런 다음 파일을 다시 선택하거나 새 복사본을 만드세요.",
   "onboarding.failure.compat.passphrase_required": "이 wallet.dat은 암호화되어 있습니다. 암호 문구를 입력하세요.",
   "onboarding.failure.compat.too_many_plain_keys": "이 wallet.dat에는 DashPay Desktop이 확인할 수 있는 것보다 많은 단독 키가 있습니다. Dash Core에서 연 다음, DashPay Desktop의 받기 화면에 있는 주소로 자금을 보내세요.",
   "onboarding.failure.compat.unsupported_format": "DashPay Desktop은 이 종류의 파일을 읽을 수 없습니다.",
+  "onboarding.failure.compat.unsupported_hd_material": "DashPay Desktop은 이 유형의 HD 지갑을 복원할 수 없습니다. Dash Core에서 연 다음 DashPay Desktop의 받기 주소로 자금을 보내세요.",
+  "onboarding.failure.compat.unsupported_hd_material@mobile": "DashPay는 이 유형의 HD 지갑을 복원할 수 없습니다. Dash Core에서 연 다음 DashPay의 받기 주소로 자금을 보내세요.",
   "onboarding.failure.compat.wallet_too_large": "이 지갑은 연속된 주소를 100,000개 넘게 사용해 DashPay Desktop이 가져올 수 있는 범위를 넘습니다. Dash Core에서 연 다음, DashPay Desktop의 받기 화면에 있는 주소로 자금을 보내세요.",
   "onboarding.failure.compat.watch_only": "조회 전용 지갑에는 내보낼 키가 없습니다.",
   "onboarding.failure.compat.wrong_passphrase": "이 암호 문구로는 wallet.dat을 열 수 없습니다.",
@@ -8405,8 +8409,5 @@
   "walletconnect.verify.domainMismatch": "도메인 불일치",
   "walletconnect.verify.scam": "의심스러운 것으로 표시됨",
   "walletconnect.verify.unverified": "검증되지 않은 도메인",
-  "walletconnect.verify.verified": "검증된 도메인",
-  "onboarding.failure.compat.no_private_keys": "이 지갑에는 가져올 개인 키가 없습니다.",
-  "onboarding.failure.compat.unsupported_hd_material": "DashPay Desktop은 이 유형의 HD 지갑을 복원할 수 없습니다. Dash Core에서 연 다음 DashPay Desktop의 받기 주소로 자금을 보내세요.",
-  "native.desktop.files.allFiles": "모든 파일"
+  "walletconnect.verify.verified": "검증된 도메인"
 }

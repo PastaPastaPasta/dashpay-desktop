@@ -4953,6 +4953,7 @@
   "native.desktop.dialogs.quit": "Вийти",
   "native.desktop.dialogs.stoppedText": "Частина DashPay Desktop, яка малює вікно, кілька разів несподівано зупинялася, тому DashPay Desktop мусить закритися.\n\nНічого з вашого гаманця не втрачено. Запустіть DashPay Desktop ще раз. Якщо це повторюється, запустіть його з термінала, щоб побачити помилку.",
   "native.desktop.dialogs.stoppedTitle": "DashPay Desktop несподівано зупинився",
+  "native.desktop.files.allFiles": "Усі файли",
   "native.desktop.files.backUpWallet": "Створити копію гаманця",
   "native.desktop.files.chooseAProfilePicture": "Вибір фото профілю",
   "native.desktop.files.commaSeparatedFile": "Файл із даними, розділеними комами",
@@ -5214,10 +5215,13 @@
   "onboarding.failure.compat.invalid_key_material": "Ключові дані недійсні.",
   "onboarding.failure.compat.network_mismatch": "Ключі в цьому файлі — з іншої мережі.",
   "onboarding.failure.compat.no_hd_chain": "У цьому файлі немає HD-гаманця, а DashPay Desktop імпортує лише HD-гаманці. Відкрийте гаманець у Dash Core, а потім відправте його кошти на адресу з розділу «Отримати» в DashPay Desktop.",
+  "onboarding.failure.compat.no_private_keys": "У цьому гаманці немає приватних ключів для імпорту.",
   "onboarding.failure.compat.not_flushed": "Dash Core не встиг дописати цей wallet.dat. Закрийте Dash Core або відкрийте та знову закрийте його. Потім виберіть файл ще раз або зробіть нову копію.",
   "onboarding.failure.compat.passphrase_required": "Цей wallet.dat зашифрований: введіть його парольну фразу.",
   "onboarding.failure.compat.too_many_plain_keys": "У цьому wallet.dat більше окремих ключів, ніж DashPay Desktop може перевірити. Відкрийте його в Dash Core, а потім відправте кошти на адресу з розділу «Отримати» в DashPay Desktop.",
   "onboarding.failure.compat.unsupported_format": "DashPay Desktop не може прочитати такий файл.",
+  "onboarding.failure.compat.unsupported_hd_material": "DashPay Desktop не може відновити такий HD-гаманець. Відкрийте його в Dash Core, а потім надішліть кошти на адресу з розділу «Отримати» в DashPay Desktop.",
+  "onboarding.failure.compat.unsupported_hd_material@mobile": "DashPay не може відновити такий HD-гаманець. Відкрийте його в Dash Core, а потім надішліть кошти на адресу з розділу «Отримати» в DashPay.",
   "onboarding.failure.compat.wallet_too_large": "У цьому гаманці використано понад 100 000 адрес поспіль — більше, ніж імпортує DashPay Desktop. Відкрийте його в Dash Core, а потім відправте кошти на адресу з розділу «Отримати» в DashPay Desktop.",
   "onboarding.failure.compat.watch_only": "У гаманця лише для перегляду немає ключів для експорту.",
   "onboarding.failure.compat.wrong_passphrase": "Ця парольна фраза не відкриває wallet.dat.",
@@ -8405,8 +8409,5 @@
   "walletconnect.verify.domainMismatch": "Невідповідність домену",
   "walletconnect.verify.scam": "Позначено як підозрілий",
   "walletconnect.verify.unverified": "Домен не перевірено",
-  "walletconnect.verify.verified": "Домен перевірено",
-  "onboarding.failure.compat.no_private_keys": "У цьому гаманці немає приватних ключів для імпорту.",
-  "onboarding.failure.compat.unsupported_hd_material": "DashPay Desktop не може відновити такий HD-гаманець. Відкрийте його в Dash Core, а потім надішліть кошти на адресу з розділу «Отримати» в DashPay Desktop.",
-  "native.desktop.files.allFiles": "Усі файли"
+  "walletconnect.verify.verified": "Домен перевірено"
 }

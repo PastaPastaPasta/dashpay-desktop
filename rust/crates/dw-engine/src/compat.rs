@@ -738,7 +738,9 @@ impl NetworkSession {
                     .into());
                 }
                 let arr: [u8; 64] = seed[..].try_into().map_err(|_| {
-                    CompatFailure::UnsupportedHdMaterial("HD seed length".into()).into()
+                    EngineError::from(CompatFailure::UnsupportedHdMaterial(
+                        "HD seed length".into(),
+                    ))
                 })?;
                 CoreRoot {
                     phrase: None,

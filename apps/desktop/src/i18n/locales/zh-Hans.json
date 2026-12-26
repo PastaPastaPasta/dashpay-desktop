@@ -4953,6 +4953,7 @@
   "native.desktop.dialogs.quit": "退出",
   "native.desktop.dialogs.stoppedText": "DashPay Desktop 中负责绘制窗口的部分多次意外停止，因此 DashPay Desktop 必须关闭。\n\n您钱包中的内容没有任何丢失。请重新启动 DashPay Desktop。如果一直如此，请从终端启动它以查看错误。",
   "native.desktop.dialogs.stoppedTitle": "DashPay Desktop 意外停止",
+  "native.desktop.files.allFiles": "所有文件",
   "native.desktop.files.backUpWallet": "备份钱包",
   "native.desktop.files.chooseAProfilePicture": "选择头像",
   "native.desktop.files.commaSeparatedFile": "逗号分隔文件",
@@ -5214,10 +5215,13 @@
   "onboarding.failure.compat.invalid_key_material": "密钥材料无效。",
   "onboarding.failure.compat.network_mismatch": "此文件中的密钥属于另一个网络。",
   "onboarding.failure.compat.no_hd_chain": "此文件中没有 HD 钱包，而 DashPay Desktop 只能导入 HD 钱包。请在 Dash Core 中打开该钱包，然后将资金发送到 DashPay Desktop“接收”中给出的地址。",
+  "onboarding.failure.compat.no_private_keys": "此钱包没有可导入的私钥。",
   "onboarding.failure.compat.not_flushed": "Dash Core 尚未将此 wallet.dat 写入完毕。请关闭 Dash Core，或将它打开后再关闭。然后重新选择该文件，或重新复制一份。",
   "onboarding.failure.compat.passphrase_required": "此 wallet.dat 已加密，请输入它的钱包密码。",
   "onboarding.failure.compat.too_many_plain_keys": "此 wallet.dat 中的独立密钥数量超出了 DashPay Desktop 可检查的范围。请在 Dash Core 中打开它，然后将资金发送到 DashPay Desktop“接收”中给出的地址。",
   "onboarding.failure.compat.unsupported_format": "DashPay Desktop 无法读取此类文件。",
+  "onboarding.failure.compat.unsupported_hd_material": "DashPay Desktop 无法恢复此类 HD 钱包。请在 Dash Core 中打开它，然后将资金发送到 DashPay Desktop“接收”中的地址。",
+  "onboarding.failure.compat.unsupported_hd_material@mobile": "DashPay 无法恢复此类 HD 钱包。请在 Dash Core 中打开它，然后将资金发送到 DashPay“接收”中的地址。",
   "onboarding.failure.compat.wallet_too_large": "此钱包连续使用的地址超过 100,000 个，超出了 DashPay Desktop 的导入范围。请在 Dash Core 中打开它，然后将资金发送到 DashPay Desktop“接收”中给出的地址。",
   "onboarding.failure.compat.watch_only": "观察钱包没有可导出的密钥。",
   "onboarding.failure.compat.wrong_passphrase": "该钱包密码无法打开此 wallet.dat。",
@@ -8405,8 +8409,5 @@
   "walletconnect.verify.domainMismatch": "域名不匹配",
   "walletconnect.verify.scam": "已标记为可疑",
   "walletconnect.verify.unverified": "域名未验证",
-  "walletconnect.verify.verified": "域名已验证",
-  "onboarding.failure.compat.no_private_keys": "此钱包没有可导入的私钥。",
-  "onboarding.failure.compat.unsupported_hd_material": "DashPay Desktop 无法恢复此类 HD 钱包。请在 Dash Core 中打开它，然后将资金发送到 DashPay Desktop“接收”中的地址。",
-  "native.desktop.files.allFiles": "所有文件"
+  "walletconnect.verify.verified": "域名已验证"
 }

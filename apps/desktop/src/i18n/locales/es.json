@@ -4953,6 +4953,7 @@
   "native.desktop.dialogs.quit": "Salir",
   "native.desktop.dialogs.stoppedText": "La parte de DashPay Desktop que dibuja su ventana se detuvo inesperadamente más de una vez, así que DashPay Desktop tiene que cerrarse.\n\nNo se perdió nada de tu billetera. Vuelve a iniciar DashPay Desktop. Si esto sigue pasando, inícialo desde una terminal para ver el error.",
   "native.desktop.dialogs.stoppedTitle": "DashPay Desktop se detuvo inesperadamente",
+  "native.desktop.files.allFiles": "Todos los archivos",
   "native.desktop.files.backUpWallet": "Respaldar billetera",
   "native.desktop.files.chooseAProfilePicture": "Elegir una foto de perfil",
   "native.desktop.files.commaSeparatedFile": "Archivo separado por comas",
@@ -5214,10 +5215,13 @@
   "onboarding.failure.compat.invalid_key_material": "El material de claves no es válido.",
   "onboarding.failure.compat.network_mismatch": "Las claves de este archivo son de otra red.",
   "onboarding.failure.compat.no_hd_chain": "Este archivo no tiene una billetera HD, y DashPay Desktop solo importa billeteras HD. Abre la billetera en Dash Core y envía sus fondos a una dirección de Recibir en DashPay Desktop.",
+  "onboarding.failure.compat.no_private_keys": "Esta cartera no tiene claves privadas que importar.",
   "onboarding.failure.compat.not_flushed": "Dash Core no había terminado de escribir este wallet.dat. Cierra Dash Core, o ábrelo y vuelve a cerrarlo. Luego elige el archivo otra vez o haz una copia nueva.",
   "onboarding.failure.compat.passphrase_required": "Este wallet.dat está cifrado: introduce su contraseña.",
   "onboarding.failure.compat.too_many_plain_keys": "Este wallet.dat tiene más claves independientes de las que DashPay Desktop puede comprobar. Ábrelo en Dash Core y envía sus fondos a una dirección de Recibir en DashPay Desktop.",
   "onboarding.failure.compat.unsupported_format": "DashPay Desktop no puede leer este tipo de archivo.",
+  "onboarding.failure.compat.unsupported_hd_material": "DashPay Desktop no puede restaurar este tipo de cartera HD. Ábrela en Dash Core y envía sus fondos a una dirección de Recibir en DashPay Desktop.",
+  "onboarding.failure.compat.unsupported_hd_material@mobile": "DashPay no puede restaurar este tipo de cartera HD. Ábrela en Dash Core y envía sus fondos a una dirección de Recibir en DashPay.",
   "onboarding.failure.compat.wallet_too_large": "Esta billetera usa más de 100.000 direcciones seguidas, más de las que importa DashPay Desktop. Ábrela en Dash Core y envía sus fondos a una dirección de Recibir en DashPay Desktop.",
   "onboarding.failure.compat.watch_only": "Una billetera de solo lectura no tiene claves que exportar.",
   "onboarding.failure.compat.wrong_passphrase": "La contraseña no abre este wallet.dat.",
@@ -8405,8 +8409,5 @@
   "walletconnect.verify.domainMismatch": "El dominio no coincide",
   "walletconnect.verify.scam": "Marcada como sospechosa",
   "walletconnect.verify.unverified": "Dominio no verificado",
-  "walletconnect.verify.verified": "Dominio verificado",
-  "onboarding.failure.compat.no_private_keys": "Esta cartera no tiene claves privadas que importar.",
-  "onboarding.failure.compat.unsupported_hd_material": "DashPay Desktop no puede restaurar este tipo de cartera HD. Ábrela en Dash Core y envía sus fondos a una dirección de Recibir en DashPay Desktop.",
-  "native.desktop.files.allFiles": "Todos los archivos"
+  "walletconnect.verify.verified": "Dominio verificado"
 }
