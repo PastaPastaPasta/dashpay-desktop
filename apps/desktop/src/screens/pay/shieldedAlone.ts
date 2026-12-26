@@ -13,7 +13,7 @@ import { onWalletRemoved } from "../../api/walletRemoved";
 import { t } from "../../i18n";
 import { moveSpend, outsideShieldedSpend, ShieldedMoveStopped, shieldedSettled } from "../../shielded/flow";
 import {
-  ARRIVAL_LIMIT_MS, ARRIVAL_POLL_MS, bringsMore, coinsPay, FEE_ROOM, feeBeyondRoom, fundableAmount, fundedEstimate, isFinal, MOVE_ROUNDS, paymentShortfall, refuseUnscanned, sizeLanding, spendsFrom, unchecked,
+  ARRIVAL_LIMIT_MS, ARRIVAL_POLL_MS, bringsMore, coinsPay, FEE_ROOM, feeBeyondRoom, fundableAmount, fundedEstimate, isFinal, MAX_INPUTS, MOVE_ROUNDS, paymentShortfall, refuseUnscanned, sizeLanding, spendsFrom, unchecked,
   type FundedEstimate, type FundingApi, type FundingPlan, type FundingWords, type OrderApi,
 } from "../giftCards/funding";
 import { movedNote, PayFundingRefused } from "./model";
@@ -55,6 +55,9 @@ onWalletRemoved(forgetAsides);
 
 /** Tests: no payment waits for anything (a fresh app). */
 export const resetAsides = () => void [holders, moving, whole].forEach((of) => of.clear());
+
+/** What a payout costs at most, in duffs (dw-engine `UNLOCK_FEE`): a coin may bring that much more than its move says. */
+const PAYOUT_FEE = 190;
 
 const ALL = { includeLocked: true, fullyMixedOnly: false, minConfirmations: null } as const;
 const sum = (coins: readonly Utxo[]) => coins.reduce((n, c) => n + c.amount, 0);
@@ -112,10 +115,11 @@ async function readLeft(api: LeftApi, walletId: string, of: Parameters<typeof mo
 export const leftOf = (api: LeftApi, walletId: string, of: Parameters<typeof movesOf>[2] = ALONE): Promise<Left[]> => readLeft(api, walletId, of).then(({ left }) => left);
 
 /** What a payment of `amount` to `outputs` recipients takes of `left`, none of it another payment's: one move's Dash
- * where that pays it, else all there is, whether or not (`pays`) that is enough. */
+ * where that pays it, one that is all in first, else all there is, whether or not (`pays`) that is enough. */
 function takes(walletId: string, left: readonly Left[], amount: number, outputs: number): { addresses: string[]; duffs: number[]; pays: boolean } {
   const free = left.filter((l) => l.duffs.length > 0 && !isHeld(walletId, l.address));
-  const one = free.find((l) => coinsPay(l.duffs, amount, outputs));
+  const enough = free.filter((l) => coinsPay(l.duffs, amount, outputs));
+  const one = enough.find((l) => l.coming === 0) ?? enough[0];
   const taken = one ? [one] : free;
   const duffs = taken.flatMap((l) => l.duffs);
   return { addresses: taken.map((l) => l.address), duffs, pays: coinsPay(duffs, amount, outputs) };
@@ -216,9 +220,12 @@ export async function runAlone(
   const found = await leftFor(api, walletId, amount, spec).catch(refuse);
   const moves = !found.pays;
   const addresses = moves ? (plan.left?.addresses ?? []) : [...found.addresses];
-  const left = total(found.left.filter((l) => addresses.includes(l.address)).flatMap((l) => l.duffs));
-  // Another payment took it, or it went since the review.
-  if (addresses.some((a) => isHeld(walletId, a)) || (moves && (plan.credits === null || grantId === null || left < (plan.left?.duffs ?? 0)))) throw new PayFundingRefused(t("pay.error.changed"));
+  const duffs = found.left.filter((l) => addresses.includes(l.address)).flatMap((l) => l.duffs);
+  const left = total(duffs);
+  /** What the earlier moves left is what the review counted, but for the fee of a payout or less. */
+  const asReviewed = () => left >= (plan.left?.duffs ?? 0) && left <= (plan.left?.duffs ?? 0) + PAYOUT_FEE * duffs.length;
+  // Another payment took it, or it went or grew since the review.
+  if (addresses.some((a) => isHeld(walletId, a)) || (moves && (plan.credits === null || grantId === null || !asReviewed()))) throw new PayFundingRefused(t("pay.error.changed"));
   const holder: Holder = { cut: () => draft.cut?.() ?? false };
   for (const a of addresses) heldOf(walletId).set(a, holder);
   // Once another payment took it, this one's end is none of its business.
@@ -243,7 +250,7 @@ export async function runAlone(
       const there = addresses.flatMap((a) => brought(all, a));
       landed = Math.max(landed, sum(there));
       // With "Spend unconfirmed funds" off, the wallet spends no coin before it is final: coins named one by one skip the engine's own rule.
-      const coins = there.filter((c) => c.spendable && (anyOwn || isFinal(c)) && bringsMore(c.amount));
+      const coins = there.filter((c) => c.spendable && (anyOwn || isFinal(c)) && bringsMore(c.amount)).sort((a, b) => b.amount - a.amount).slice(0, MAX_INPUTS);
       if (sum(coins) >= amount) {
         try {
           await draft.spendOnly(coins.map((c) => c.outpoint));

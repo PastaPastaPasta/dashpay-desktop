@@ -276,7 +276,7 @@ describe("paying from Shielded alone", () => {
     const ran = await run(w, shown.fundedBy!);
     expect(w.api.stopPurchaseMoves).toHaveBeenCalledExactlyOnceWith(WALLET_A, "payment", "alone");
     expect(w.api.stopPurchaseMoves.mock.invocationCallOrder[0]).toBeLessThan(w.api.shieldedMove.mock.invocationCallOrder[0]);
-    expect(w.draft.spendOnly).toHaveBeenLastCalledWith([first.outpoint, second.outpoint]);
+    expect(w.draft.spendOnly).toHaveBeenLastCalledWith([second.outpoint, first.outpoint]);
     // Both are this payment's until it is signed or given up.
     expect([isHeld(WALLET_A, "yPart"), isHeld(WALLET_A, OWN)]).toEqual([true, true]);
     ran.release();
@@ -296,6 +296,19 @@ describe("paying from Shielded alone", () => {
     const gone = world([[]]);
     await expect(run(gone, shown!)).rejects.toMatchObject(changed);
     expect(gone.api.shieldedMove).not.toHaveBeenCalled();
+    // Another part went before Send's first read: the reviewed move would be too much.
+    kept = [aMove("yPart", PART), aMove("yPart", 1_000_000)];
+    const grown = world([[first, coin(1, 1_000_000, { address: "yPart" })]]);
+    await expect(run(grown, shown!)).rejects.toMatchObject(changed);
+    expect(grown.api.shieldedMove).not.toHaveBeenCalled();
+  });
+
+  it("takes Dash that is all in before Dash that still has to come", async () => {
+    const there = coin(0, AMOUNT + FEE_ROOM, { address: "yLanded" });
+    kept = [aMove("yStuck", AMOUNT + FEE_ROOM), aMove("yLanded", there.amount)];
+    const w = world([[there]]);
+    await run(w, { ...plan, credits: null });
+    expect(w.draft.spendOnly).toHaveBeenCalledExactlyOnceWith([there.outpoint]);
   });
 
   it("the Dash several earlier moves left pays together where none of it does alone", async () => {

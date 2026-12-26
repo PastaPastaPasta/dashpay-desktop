@@ -915,7 +915,7 @@ fn a_purchase_move_arrives_once_its_payout_can_be_spent() {
 #[test]
 fn a_moves_payment_may_have_been_sent() {
     let sent = |out: u64, outputs: &[u64], time: Option<u64>| Outgoing {
-        out,
+        out: Some(out),
         outputs: outputs.to_vec(),
         time,
     };
@@ -932,4 +932,10 @@ fn a_moves_payment_may_have_been_sent() {
     ] {
         assert_eq!(sent.may_be(1_000, AT), may, "{sent:?}");
     }
+    let unread = Outgoing {
+        out: None,
+        outputs: Vec::new(),
+        time: None,
+    };
+    assert!(unread.may_be(1_000, AT));
 }

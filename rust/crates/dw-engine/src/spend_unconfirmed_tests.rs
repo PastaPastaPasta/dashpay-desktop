@@ -1227,6 +1227,8 @@ fn a_restart_tells_a_payment_not_sent_from_one_that_may_have_been() {
 
     let coin = CoinSource::Outpoints(vec![OutPoint::new(paid.txid(), 0)]);
     let sent = super::own_spend_disk_tests::send(&engine, &session, id, coin, PAY, false);
+    // The wallet has not recorded it yet: its sent mark says so.
+    assert!(session.hub.history.get(&id, &sent.txid()).is_none());
     assert_eq!(read(&engine, &session), (false, true));
     session = reopen(&engine, session);
     assert_eq!(

@@ -153,8 +153,9 @@ pub struct PurchaseMove {
 /// [`PurchaseMove::maybe_paid`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Outgoing {
-    /// What it pays others in all.
-    pub(crate) out: u64,
+    /// What it pays others in all; `None` for one whose copy does not read,
+    /// which may be any payment.
+    pub(crate) out: Option<u64>,
     pub(crate) outputs: Vec<u64>,
     /// UNIX seconds the history dates it; `None` when undated.
     pub(crate) time: Option<u64>,
@@ -167,12 +168,38 @@ fn reaches(time: Option<u64>, at: u64) -> bool {
 
 impl Outgoing {
     fn may_be(&self, duffs: u64, at: u64) -> bool {
-        (self.out == duffs || self.outputs.contains(&duffs)) && reaches(self.time, at)
+        (self.out.is_none_or(|out| out == duffs) || self.outputs.contains(&duffs))
+            && reaches(self.time, at)
     }
 
-    /// Those of `view`'s history that a move recorded at `since` or later may
-    /// have been made for.
-    fn since(view: &crate::history::ChainView<'_>, since: u64) -> Vec<Self> {
+    /// Those that a move recorded at `since` or later may have been made for:
+    /// of `view`'s history, and of the payments `marked` as sent before they
+    /// were handed to the network, which the history does not have yet.
+    fn since(
+        view: &crate::history::ChainView<'_>,
+        since: u64,
+        marked: &crate::tx_actions::Sent,
+    ) -> Vec<Self> {
+        let of = |tx: &dashcore::Transaction, time| Self {
+            out: Some(
+                (tx.output.iter())
+                    .filter(|o| !view.owned.contains_key(&o.script_pubkey))
+                    .map(|o| o.value)
+                    .sum(),
+            ),
+            outputs: tx.output.iter().map(|o| o.value).collect(),
+            time,
+        };
+        let unheard = (marked.iter())
+            .filter(|(txid, _)| !view.history.contains_key(*txid))
+            .map(|(_, mark)| match &mark.tx {
+                Some(tx) => of(tx, None),
+                None => Self {
+                    out: None,
+                    outputs: Vec::new(),
+                    time: None,
+                },
+            });
         (view.history.values())
             .filter(|e| !e.is_abandoned() && reaches(crate::history::timestamp_of(e), since))
             .filter(|e| {
@@ -186,14 +213,8 @@ impl Outgoing {
                     .is_some()
                 })
             })
-            .map(|e| Self {
-                out: (e.tx.output.iter())
-                    .filter(|o| !view.owned.contains_key(&o.script_pubkey))
-                    .map(|o| o.value)
-                    .sum(),
-                outputs: e.tx.output.iter().map(|o| o.value).collect(),
-                time: crate::history::timestamp_of(e),
-            })
+            .map(|e| of(&e.tx, crate::history::timestamp_of(e)))
+            .chain(unheard)
             .collect()
     }
 }
@@ -815,6 +836,17 @@ async fn read_purchase(
         .map(|w| w.at)
         .min()
         .unwrap_or(u64::MAX);
+    // Before the history: a mark goes only once the history has its payment.
+    let marked = (session)
+        .appdb_op(move |db| Ok(crate::tx_actions::load_sent(db, wallet_id)))
+        .await
+        .map_err(PlatformError::from)?;
+    let (marked, true) = marked else {
+        return Err(PlatformError::Storage {
+            detail: "the sent marks could not be read".into(),
+        }
+        .into());
+    };
     let (unlocks, sent) = (session.with_view(manager, wallet_id, |view| {
         let unlocks = (crate::history::unlocks_of(view).into_iter())
             .map(|u| {
@@ -825,7 +857,7 @@ async fn read_purchase(
                 (u, standing)
             })
             .collect::<Vec<_>>();
-        (unlocks, Outgoing::since(view, since))
+        (unlocks, Outgoing::since(view, since, &marked))
     }))
     .await
     .map_err(PlatformError::from)?;
