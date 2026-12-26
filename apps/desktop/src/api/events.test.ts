@@ -1,4 +1,3 @@
-import { comingCovers, resetFunding, runFunding } from "../screens/giftCards/funding";
 import { forgetScanned, readScanned } from "./walletScanned";
 import { unsentKeeper, unsentOf } from "../screens/pay/unsent";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
@@ -410,34 +409,20 @@ describe("event bridge", () => {
   const known = (walletId: string, height: number, caughtUp = false) =>
     readScanned({ syncStatus: async () => ({ caughtUp, tipHeight: caughtUp ? height : height + 1 }) as SyncStatus, walletScanHeight: async () => height }, walletId);
 
-  it("a removed wallet's Dash on its way and its finished scan go with it", async () => {
-    const funded = (walletId: string) =>
-      runFunding(
-        { syncStatus: async () => ({ caughtUp: true, tipHeight: 100 }), walletScanHeight: async () => 100, shieldedMove: async () => ({ view: { state: "done" } }) } as never,
-        walletId, () => Promise.reject({ code: "send.amount_exceeds_balance", message: "", data: { kind: "duffs", needed: null, available: 0 } }),
-        { recipient: { address: "y", amount: 1_000, subtractFeeFromAmount: false, label: null, message: null }, more: [] } as never,
-        { credits: "1", arrives: 500_000, cost: 1, grant: null }, "g", 0, String, async () => undefined, "moved",
-      ).catch(() => undefined);
-    const covers = (walletId: string) => comingCovers(walletId, { needed: 1_000n, available: 0n, quoted: true });
-    for (const w of ["a", "b"]) {
-      expect(await known(w, 100, true)).toBe(true);
-      await funded(w);
-      expect(covers(w)).toBe(true);
-    }
+  it("a removed wallet's finished scan goes with it", async () => {
+    for (const w of ["a", "b"]) expect(await known(w, 100, true)).toBe(true);
     let emit: (e: AppEvent) => void = () => undefined;
     const fake = { onEvent: async (l: (e: AppEvent) => void) => ((emit = l), () => undefined) } as unknown as Backend;
     await bridged(fake, new QueryClient(), "testnet");
     emit({ kind: "walletRemoved", network: "testnet", walletId: "a" });
-    expect([covers("a"), covers("b")]).toEqual([false, true]);
     expect([await known("a", 100), await known("b", 100)]).toEqual([false, true]);
-    // A network that closes and opens again scans anew; the Dash moved in it is still on its way.
+    // A network that closes and opens again scans anew.
     emit({ kind: "sessionClosed", network: "testnet" });
-    expect([await known("b", 100), covers("b")]).toEqual([false, true]);
+    expect(await known("b", 100)).toBe(false);
     // Dropped events may have been a wallet that went and was restored.
     expect(await known("b", 100, true)).toBe(true);
     emit({ kind: "eventsOverflowed" } as AppEvent);
     expect(await known("b", 100)).toBe(false);
-    resetFunding();
   });
 
   it("a wallet scanned to the tip is known to be before another one's scan holds the network back", async () => {

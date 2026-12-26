@@ -886,7 +886,8 @@ fn a_purchase_move_arrives_once_its_payout_can_be_spent() {
         let own = (own.iter())
             .map(|n| Txid::from_byte_array([*n; 32]))
             .collect();
-        purchase_moves(&[], &withdrawals, (unlocks, &own), &links)
+        let sent = (dashcore::Network::Testnet, &[][..]);
+        purchase_moves(&[], &withdrawals, (unlocks, &own), &links, sent)
             .into_iter()
             .map(|(purchase, made)| {
                 assert_eq!((made.duffs, made.brings), (1_990_000, 2_000_000 - CORE_FEE));
@@ -907,4 +908,29 @@ fn a_purchase_move_arrives_once_its_payout_can_be_spent() {
     assert_eq!(read(settled, &[]), of([false, true]));
     let both = vec![(paid(1), Standing::Settled), (paid(2), Standing::Settled)];
     assert_eq!(read(both, &[]), of([false, false]));
+}
+
+/// A payment of the same amount sent since the move, or undated, may be the
+/// one it was made for: to one payee or to several in all.
+#[test]
+fn a_moves_payment_may_have_been_sent() {
+    let sent = |out: u64, outputs: &[u64], time: Option<u64>| Outgoing {
+        out: Some(out),
+        outputs: outputs.to_vec(),
+        time,
+    };
+    for (sent, may) in [
+        (sent(1_000, &[1_000, 50], Some(AT + 60)), true),
+        (sent(1_000, &[400, 600, 50], Some(AT + 60)), true),
+        // To an address of the wallet's own.
+        (sent(0, &[1_000], Some(AT + 60)), true),
+        (sent(1_000, &[1_000], None), true),
+        // A block's time may be behind this device's.
+        (sent(1_000, &[1_000], Some(AT - 7_000)), true),
+        (sent(1_000, &[1_000], Some(AT - 7_201)), false),
+        (sent(1_001, &[1_001], Some(AT + 60)), false),
+    ] {
+        assert_eq!(sent.may_be(1_000, AT), may, "{sent:?}");
+    }
+    assert!(Outgoing::unread().may_be(1_000, AT));
 }

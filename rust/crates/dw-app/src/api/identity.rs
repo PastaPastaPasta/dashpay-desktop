@@ -800,7 +800,7 @@ commands! {
         Ok(list.into_iter().map(Into::into).collect())
     }
 
-    /// The moves from Shielded made for the gift card order `order` of
+    /// The moves from Shielded made for the payment `order` of
     /// `provider`, the oldest first: a restart in the middle of one goes on
     /// with it.
     #[facade("DashPay::purchase_moves")]
@@ -1499,7 +1499,7 @@ commands! {
 
     /// Shielded → the wallet's own Dash wallet or Platform address: moves
     /// `credits` as quoted, in one or more transitions, under `grant`.
-    /// `purchase`: the gift card payment a move to the Dash wallet is for.
+    /// `purchase`: the payment a move to the Dash wallet is for.
     /// `purpose` of any other: what is not said is a payment, refused while
     /// the sync is not running (`platform.sync_not_ready`) before `grant` is
     /// used, as a gift card's is.
@@ -1551,7 +1551,7 @@ commands! {
         Ok(dashpay.shielded_move_dismiss(id).await?.into())
     }
 
-    /// Gives up the rest of the moves made for a gift card order that were
+    /// Gives up the rest of the moves made for a payment that were
     /// cut off part way, before a payment of the order moves it itself.
     #[facade("DashPay::stop_purchase_moves")]
     fn stop_purchase_moves(state, wallet_id: String, provider: String, order: String) -> () {
