@@ -41,10 +41,11 @@ use clap::{Args, Parser, Subcommand};
 use dw_engine::platform::{
     ActivityFilter, AvatarChange, AvatarError, AvatarSize, AvatarSource, BearerSecret,
     ContactError, ContactQuery, ContactSection, ContactSort, CreditsError, DashPay, FlowKind,
-    GrantAction, GrantRequest, IdentityError, InitialProfile, InvitationError, LockKindId,
-    MoveToCoreQuote, NameError, PlatformError, PrivateDetails, ProfileBaseline, ProfileEdit,
-    ProfileError, RegistrationError, RegistrationFunding, RegistrationRequest, RegistrationWait,
-    ScannedCode, ShieldedError, ShieldedMoveTo, ShieldedSpendKind, WithdrawAmount, check_username,
+    GrantAction, GrantRequest, IdentityError, InitialProfile, InvitationError, LockKindId, MoveFor,
+    MovePurpose, MoveToCoreQuote, NameError, PlatformError, PrivateDetails, ProfileBaseline,
+    ProfileEdit, ProfileError, RegistrationError, RegistrationFunding, RegistrationRequest,
+    RegistrationWait, ScannedCode, ShieldedError, ShieldedMoveTo, ShieldedSpendKind,
+    WithdrawAmount, check_username,
 };
 use dw_engine::{
     ContactRecipient, Engine, EngineError, NetworkSession, PreparedSummary, PreparedTx,
@@ -918,6 +919,7 @@ fn platform_params(e: &PlatformError) -> Value {
         P::Profile(ProfileError::Conflict { current }) => json!({"current": current}),
         P::LeaseRevoked { cause } => json!({"cause": cause}),
         P::FeatureOff { feature } => json!({"feature": feature}),
+        P::SyncNotReady { state } => json!({"state": state.as_str()}),
         P::SessionOff => json!({"feature": "platform"}),
         P::NotImplemented { call } => json!({"call": call}),
         P::PriceChanged { expected, listed } => json!({"expected": expected, "listed": listed}),
@@ -1807,7 +1809,8 @@ fn platform_addr_cmd(ctx: &Ctx, cmd: PlatformAddrCmd) -> Result<Value, CliError>
             let grant = ctx.platform_op(&dp, quote.grant)?;
             let amount = quoted_move_amount(&quote, amount);
             let ask = (quote.to.clone(), quote.exit_of.clone());
-            let outcome = ctx.block_on(dp.move_to_core(amount, ask.0, ask.1, grant, None))?;
+            let outcome =
+                ctx.block_on(dp.move_to_core(amount, ask.0, ask.1, grant, None, MovePurpose::Own))?;
             Ok(json!({"quote": quote, "outcome": outcome}))
         }
         #[cfg(feature = "platform-addr-fund")]
@@ -1897,8 +1900,14 @@ fn shielded_cmd(ctx: &Ctx, cmd: ShieldedCmd) -> Result<Value, CliError> {
                 return Ok(json!({"quote": quote}));
             }
             let grant = ctx.platform_op(&dp, quote.grant)?;
-            let outcome =
-                ctx.block_on(dp.unshield_to_core(credits, to, grant, confirm_unrecorded, None))?;
+            let outcome = ctx.block_on(dp.unshield_to_core(
+                credits,
+                to,
+                grant,
+                confirm_unrecorded,
+                MovePurpose::Own,
+                None,
+            ))?;
             Ok(json!({"quote": quote, "outcome": outcome}))
         }
         ShieldedCmd::UnshieldToPlatform {
@@ -1950,8 +1959,9 @@ fn shielded_cmd(ctx: &Ctx, cmd: ShieldedCmd) -> Result<Value, CliError> {
             }
             let grant = ctx.platform_op(&dp, quote.grant)?;
             let started = std::time::Instant::now();
+            let own = MoveFor::Own;
             let outcome =
-                ctx.block_on(dp.shielded_move(to, credits, grant, confirm_unrecorded, None, None))?;
+                ctx.block_on(dp.shielded_move(to, credits, grant, confirm_unrecorded, None, own))?;
             let seconds = started.elapsed().as_secs_f64();
             Ok(json!({"quote": quote, "outcome": outcome, "seconds": seconds}))
         }

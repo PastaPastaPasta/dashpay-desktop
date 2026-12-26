@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::flows::GrantRequest;
+use super::platform_addresses::PurchaseIntent;
 use crate::dto::mirror_enum;
 use crate::dto::platform::{DispatchStateName, PendingDispatch};
 use crate::error::{AppError, EngineCode};
@@ -1098,6 +1099,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_purchase_or_nothing_said_is_a_payment() {
+        let order = || PurchaseIntent {
+            provider: "piggy".into(),
+            order: "7".into(),
+            duffs: 1,
+        };
+        for said in [None, Some(MovePurposeName::Payment), Some(MovePurposeName::Own)] {
+            let what = MovePurposeName::what(said, Some(order()));
+            assert_eq!(what, engine::MoveFor::Purchase(order().into()));
+        }
+        let own = MovePurposeName::what(Some(MovePurposeName::Own), None);
+        assert_eq!(own, engine::MoveFor::Own);
+        assert_eq!(MovePurposeName::what(None, None), engine::MoveFor::Payment);
+    }
+
+    #[test]
     fn unconfirmed_shielded_spends_cross_as_queued() {
         let engine = engine::ShieldedSpendOutcome {
             credits: 1,
@@ -1231,6 +1248,35 @@ impl From<ShieldedMoveTo> for engine::ShieldedMoveTo {
     }
 }
 mirror_enum!(engine::ShieldedMoveTo => ShieldedMoveTo { Core, Platform });
+
+/// What a move to the wallet's own Dash wallet is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum MovePurposeName {
+    /// A payment waits for this Dash.
+    Payment,
+    /// The user's own move, or a payment that is done with it.
+    Own,
+}
+
+impl MovePurposeName {
+    /// `said`, or a payment: the purpose that is checked.
+    pub(super) fn of(said: Option<Self>) -> engine::MovePurpose {
+        match said {
+            Some(Self::Own) => engine::MovePurpose::Own,
+            Some(Self::Payment) | None => engine::MovePurpose::Payment,
+        }
+    }
+
+    /// As [`Self::of`]; a purchase wins over what was said.
+    pub(super) fn what(said: Option<Self>, purchase: Option<PurchaseIntent>) -> engine::MoveFor {
+        match (purchase, Self::of(said)) {
+            (Some(order), _) => engine::MoveFor::Purchase(order.into()),
+            (None, engine::MovePurpose::Payment) => engine::MoveFor::Payment,
+            (None, engine::MovePurpose::Own) => engine::MoveFor::Own,
+        }
+    }
+}
 
 /// Which spend `shieldedMost` reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

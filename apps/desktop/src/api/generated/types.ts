@@ -3125,6 +3125,11 @@ export type MnemonicLanguageName = "english" | "chineseSimplified" | "chineseTra
 
 export type MoveProgressStatus = { "kind": "running" } | { "kind": "done" } | { "kind": "pending" } | { "kind": "failed", code: string, };
 
+/**
+ * What a move to the wallet's own Dash wallet is for.
+ */
+export type MovePurposeName = "payment" | "own";
+
 export type MoveStage = "checkTransfer" | "coreAssetLock" | "confirmCoreLock" | "shieldedProof" | "buildPlatformWithdrawal" | "platformSubmission" | "confirmPlatformWithdrawal" | "creditPlatform" | "refreshShielded";
 
 /**
@@ -3510,6 +3515,11 @@ host: string | null, };
 export type PaymentSourceName = "core" | "shielded" | "platform";
 
 /**
+ * Whether a payment that waits for Dash on its way can start now.
+ */
+export type PaymentSyncName = "ready" | "starting" | "checking" | "stopped";
+
+/**
  * The payment a `payment` purpose is for. The engine reads whom it pays and
  * how much from here, binds the grant to that (`dw_engine::PaymentTerms`),
  * and words the phone's own prompt with it.
@@ -3809,7 +3819,7 @@ to: string, grant: GrantRequest, };
  */
 export type PlatformChangeName = { "domain": "identities" } | { "domain": "contacts", identity: string, } | { "domain": "registration", draft: string | null, } | { "domain": "payments", identity: string, } | { "domain": "names" } | { "domain": "events", identity: string, } | { "domain": "startup" } | { "domain": "platformAddresses" } | { "domain": "shielded" };
 
-export type PlatformCode = "platform.unavailable" | "platform.timeout" | "platform.proof_invalid" | "platform.trust_mismatch" | "platform.context_unavailable" | "platform.signer_unavailable" | "platform.seed_mismatch" | "platform.insufficient_credits" | "platform.grant_invalid" | "platform.grant_exceeded" | "platform.broadcast_unknown" | "platform.will_be_sent" | "platform.cancelled" | "platform.restored" | "platform.needs_grant" | "platform.lease_revoked" | "platform.lease_expired" | "platform.feature_off" | "platform.not_implemented" | "platform.price_changed" | "platform.not_for_sale";
+export type PlatformCode = "platform.unavailable" | "platform.timeout" | "platform.proof_invalid" | "platform.trust_mismatch" | "platform.context_unavailable" | "platform.signer_unavailable" | "platform.seed_mismatch" | "platform.insufficient_credits" | "platform.grant_invalid" | "platform.grant_exceeded" | "platform.broadcast_unknown" | "platform.will_be_sent" | "platform.cancelled" | "platform.restored" | "platform.needs_grant" | "platform.lease_revoked" | "platform.lease_expired" | "platform.feature_off" | "platform.sync_not_ready" | "platform.not_implemented" | "platform.price_changed" | "platform.not_for_sale";
 
 export type PlatformFacts = { nodeId: string, p2pPort: number, httpPort: number, };
 

@@ -29,6 +29,7 @@ codes! {
         LeaseRevoked = "platform.lease_revoked",
         LeaseExpired = "platform.lease_expired",
         FeatureOff = "platform.feature_off",
+        SyncNotReady = "platform.sync_not_ready",
         NotImplemented = "platform.not_implemented",
         PriceChanged = "platform.price_changed",
         NotForSale = "platform.not_for_sale",
@@ -350,6 +351,12 @@ impl From<PlatformError> for AppError {
             P::FeatureOff { feature } => (
                 PlatformCode::FeatureOff.into(),
                 Some(ErrorData::Feature { feature }),
+            ),
+            P::SyncNotReady { state } => (
+                PlatformCode::SyncNotReady.into(),
+                Some(ErrorData::Reason {
+                    reason: state.as_str().into(),
+                }),
             ),
             P::NotImplemented { call } => (
                 PlatformCode::NotImplemented.into(),
@@ -835,6 +842,9 @@ mod tests {
             },
             PlatformError::LeaseExpired,
             PlatformError::FeatureOff { feature: s() },
+            PlatformError::SyncNotReady {
+                state: dw_engine::platform::PaymentSync::Stopped,
+            },
             PlatformError::NotImplemented { call: s() },
             PlatformError::PriceChanged {
                 expected: 2,

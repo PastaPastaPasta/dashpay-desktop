@@ -5,6 +5,7 @@ import { expectLanguagesFit, LANGS } from "../languageFit";
 import { OLD_IDENTITY_STEPS } from "../oldIdentity";
 import { expect, test, type Page } from "./base";
 import { fromMore, openPhone, settle } from "./phone";
+import { authorize, dashArrived } from "../helpers";
 import { enterPin } from "./pin";
 import { navigate, ROUTES, type Case } from "./routeCases";
 import { SHOTS } from "./shotStates";
@@ -26,6 +27,29 @@ const stuckAdd = (name: string, state: "recorded" | "stopped" | "uncounted", the
   },
 });
 
+/** Send's review of a payment from Shielded to a Dash address, the sync in `state`; `after`: it stops once the Dash moved. */
+const paySync = (state: "checking" | "stopped" | "unread" | "after" | "arrived"): Case => ({
+  name: `pay-sync-${state}`,
+  extra: state === "after" || state === "arrived" ? "" : `&paymentSync=${state}`,
+  open: async (p) => {
+    await p.getByTestId("tab-money").tap();
+    await p.getByTestId("money-send").tap();
+    await p.getByTestId("pay-from-fold").tap();
+    await p.getByTestId("pay-from-fold-sheet").getByText("Shielded balance", { exact: true }).first().tap();
+    await p.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+    await p.getByTestId("pay-amount").tap();
+    for (const k of "0.1") await p.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+    await expect(p.getByTestId("pay-continue")).toBeEnabled({ timeout: 15_000 });
+    await p.getByTestId("pay-continue").tap();
+    if (state !== "after" && state !== "arrived") return p.getByTestId("pay-sync-hold").waitFor();
+    await p.evaluate(() => void (window.__dwFixture!.world.sendRoutePaysAfterMs = null));
+    await authorize(p, p.getByTestId("pay-route-go"));
+    if (state === "arrived") await p.evaluate(dashArrived);
+    await p.evaluate(() => void (window.__dwFixture!.world.paymentSync = "stopped"));
+    await p.getByText(state === "arrived" ? "Not paid yet. The Dash for this payment is in your Dash wallet." : "Not paid yet. The Dash for this payment may be on its way").waitFor();
+  },
+});
+
 /** Two payments into Shielded whose Dash was used, with no sign that they arrived. */
 const unconfirmed = (name: string, open: (p: Page) => Promise<void>): Case => ({ name: `payment-unconfirmed-${name}`, scenario: "shielded-payment-unconfirmed", open });
 const UNCONFIRMED_ROW = `[data-txid="${"c0ffee05".repeat(8)}"]`;
@@ -36,6 +60,11 @@ const SHEETS: Case[] = [
   stuckAdd("stop-payment", "recorded", async (p) => void (await p.getByTestId("repair-resolve-paddr/0/funding").tap(), await p.getByTestId("repair-confirm").waitFor())),
   stuckAdd("repair-payment-stopped", "stopped"),
   stuckAdd("repair-coins-uncounted", "uncounted"),
+  paySync("checking"),
+  paySync("stopped"),
+  paySync("unread"),
+  paySync("after"),
+  paySync("arrived"),
   unconfirmed("home", (p) => p.getByTestId("pending-unconfirmed").first().waitFor()),
   unconfirmed("list", async (p) => void (await p.getByTestId("breakdown-shielded").tap(), await p.getByTestId("pending-unconfirmed-note").first().waitFor())),
   unconfirmed("details", async (p) => void (await p.locator(UNCONFIRMED_ROW).first().tap(), await p.getByTestId("tx-detail-unconfirmed").waitFor())),

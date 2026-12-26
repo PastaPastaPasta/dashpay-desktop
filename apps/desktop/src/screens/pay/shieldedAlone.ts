@@ -14,6 +14,7 @@ import {
   type FundedEstimate, type FundingApi, type FundingPlan, type FundingWords,
 } from "../giftCards/funding";
 import { movedNote, PayFundingRefused } from "./model";
+import { stoppedAfterMove, syncStopped, withRestart } from "./paymentSync";
 import type { DraftSpec } from "./useDraft";
 
 /** Dash moved for a payment that has not spent it: the coins at `address`, `duffs` in all. The engine gives each
@@ -25,6 +26,8 @@ interface Aside {
   known: ReadonlySet<string>;
   /** What the move asked for, as its row says it. */
   credits: bigint;
+  /** It is not known whether all of it was moved. */
+  unknown: boolean;
   /** Why the payment failed, for the next one that finds the address still unknown. */
   lost: string;
   duffs: number;
@@ -146,12 +149,12 @@ async function moveAside(api: AloneApi, walletId: string, plan: FundingPlan, cre
   // Unread, nothing moves: a move whose answer is lost could not be found again.
   const known = new Set((await withdrawals(api, walletId)).keys());
   if (holder.cut()) throw CUT;
-  const aside: Aside = { address: null, known, credits: BigInt(credits), lost: moved, duffs: plan.arrives, until: Infinity, landed: 0, holder };
+  const aside: Aside = { address: null, known, credits: BigInt(credits), unknown: true, lost: moved, duffs: plan.arrives, until: Infinity, landed: 0, holder };
   asides.set(walletId, [...kept(walletId), aside]);
   try {
-    const outcome = await outsideShieldedSpend(walletId, () => api.shieldedMove(walletId, "core", credits, grantId, false));
+    const outcome = await outsideShieldedSpend(walletId, () => api.shieldedMove(walletId, "core", credits, grantId, false, undefined, undefined, "payment"));
     aside.address = outcome.view.address;
-    moveSpend(outcome);
+    aside.unknown = moveSpend(outcome).state === "pending";
     aside.until = Date.now() + ON_THE_WAY_MS;
     return aside;
   } catch (e) {
@@ -162,10 +165,13 @@ async function moveAside(api: AloneApi, walletId: string, plan: FundingPlan, cre
       throw e;
     }
     const lost = `${said(e)} ${moved}`;
-    Object.assign(aside, { lost, duffs: went, until: Date.now() + ON_THE_WAY_MS });
+    const unknown = !(e instanceof ShieldedMoveStopped);
+    Object.assign(aside, { unknown, lost, duffs: went, until: Date.now() + ON_THE_WAY_MS });
     if (aside.holder === holder) aside.holder = null;
     await nameLost(api, walletId, [aside]);
-    throw new PayFundingRefused(lost, true);
+    if (!(await syncStopped(api))) throw new PayFundingRefused(lost, true);
+    // A part went: the refusal says how much, and what is still in Shielded.
+    throw new PayFundingRefused(unknown ? stoppedAfterMove(true) : withRestart(said(e)), true);
   } finally {
     shieldedSettled();
   }
@@ -234,6 +240,7 @@ export async function runAlone(
           }
         }
       }
+      if (await syncStopped(api)) throw new PayFundingRefused(stoppedAfterMove(aside.unknown && aside.landed < aside.duffs), true);
       if (Date.now() + ARRIVAL_POLL_MS >= end) throw new PayFundingRefused(`${t("giftCards.funding.late")} ${moved}`, true);
       await wait(ARRIVAL_POLL_MS);
     }

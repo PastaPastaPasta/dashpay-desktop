@@ -81,6 +81,7 @@ export const SAME_AS: Partial<Record<ErrorCode, Known | null>> = {
   "masternode.vault_locked": "errors.unlockFully",
   "masternode.grant_invalid": "errors.authorizationExpired",
   "platform.proof_invalid": "errors.platform.unverified",
+  "platform.sync_not_ready": "errors.spv_not_running",
   "platform.trust_mismatch": "errors.platform.unverified",
   "platform.signer_unavailable": "errors.unlockFully",
   "platform.grant_invalid": "errors.authorizationExpired",

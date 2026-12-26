@@ -19,7 +19,7 @@ import { shieldedSeam } from "./shieldedSeam";
 import { checkPin, DEVICE_SECRET, deviceUnlockStatus, phraseBackupFacts, pinProbeStatus, refuseWithoutWayBack, startOverDue, wayBackIn } from "./phone";
 import { isPinCredential, isWellFormedPin, pinCredential, pinOf } from "../app/deviceUnlock";
 import type { AppError, AppEvent, CommandArgs, CommandName, CommandResults } from "../api/generated/commands";
-import type { TipKindName, NetworkInfo, OpenedNetwork, AuthGrant, Budget, ContactDetailInfo, PaymentSourceName, ContactSummaryInfo, CredentialSpec, FlowKindName, GrantPurposeSpec, Lease, LockOutcome, PhraseCheck } from "../api/generated/types";
+import type { MovePurposeName, TipKindName, NetworkInfo, OpenedNetwork, AuthGrant, Budget, ContactDetailInfo, PaymentSourceName, ContactSummaryInfo, CredentialSpec, FlowKindName, GrantPurposeSpec, Lease, LockOutcome, PhraseCheck } from "../api/generated/types";
 import { isCheckable } from "../api/lockReport";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import { quickValue } from "../api/quickUnlock";
@@ -413,6 +413,14 @@ export function requireAsked(w: World, id: string) {
 /** dw-vault's `revoke`: a lock, or an unlock that installs the data key, ends every grant. */
 function revokeGrants(w: World) {
   w.grants = [];
+}
+
+/** `admit_move`: a payment's move to the Dash wallet is refused while the sync is not running, its grant unspent. A
+ * purpose left unsaid is a payment's. */
+export function refuseUnsynced(world: World, purpose: MovePurposeName | null | undefined): void {
+  const state = world.paymentSync ?? "ready";
+  if (purpose === "own" || state === "ready") return;
+  throw fail("platform.sync_not_ready", "the sync is not running, so what this payment moves would not be seen", { kind: "reason", reason: state });
 }
 
 /** `Vault::check_grant`: the unused grant `id` of `walletId` and of one of `kinds`, if a key
@@ -1503,6 +1511,10 @@ export const HANDLERS: Handlers = {
   },
   import_wallet: ({ mnemonic, options }, ctx) => importWallet(ctx, mnemonic, options.name),
   sync_status: (_, { world }) => world.sync,
+  payment_sync: (_, { world }) => {
+    if (world.paymentSync === "unread") throw fail("internal", "[fixture engine] the sync could not be asked");
+    return world.paymentSync ?? "ready";
+  },
   history_page: ({ walletId, request }, { world }) => historyPage(wallet(world, walletId).rows, request),
   export_history_csv: ({ walletId, filter, sort, unit, utcOffsetSecs }, { world }) => historyCsv(wallet(world, walletId).rows, filter, sort, unit, utcOffsetSecs),
   // The rows a `newTransactions` event names, in dash-qt's popup shape.

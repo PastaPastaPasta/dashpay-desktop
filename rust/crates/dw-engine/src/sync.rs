@@ -284,6 +284,8 @@ struct PeerEntry {
 #[derive(Debug)]
 pub(crate) struct SyncTracker {
     running: bool,
+    /// The run ended by itself, reported by dash-spv; its client stays.
+    failed: bool,
     /// Since when the stored data is checked, and how far that is.
     checking: Option<(Instant, DataCheck)>,
     readings: Readings,
@@ -314,6 +316,7 @@ impl Default for SyncTracker {
     fn default() -> Self {
         Self {
             running: false,
+            failed: false,
             checking: None,
             readings: Readings::default(),
             tip_time: None,
@@ -353,10 +356,21 @@ impl SyncTracker {
         self.running
     }
 
+    /// dash-spv's run failed: nothing syncs until it is started again.
+    /// Returns whether the snapshot changed.
+    pub(crate) fn set_failed(&mut self) -> bool {
+        !std::mem::replace(&mut self.failed, true) && self.running
+    }
+
+    pub(crate) fn failed(&self) -> bool {
+        self.failed
+    }
+
     /// SPV started or stopped. Returns whether the snapshot changed.
     pub(crate) fn set_running(&mut self, running: bool) -> bool {
+        let failed = std::mem::take(&mut self.failed);
         if self.running == running {
-            return false;
+            return failed && running;
         }
         self.running = running;
         self.last_progress = Instant::now();
@@ -693,15 +707,16 @@ impl SyncTracker {
 
     pub(crate) fn snapshot(&self) -> SyncSnapshot {
         let r = &self.readings;
+        let running = self.running && !self.failed;
         let row = |phase, reading: Option<PhaseReading>| SyncPhaseProgress {
             phase,
             current_height: reading.map(PhaseReading::covered),
             target_height: reading.map(|p| p.target).filter(|t| *t > 0),
             done: reading.is_some_and(|p| p.missing_below == 0 && p.done()),
         };
-        let caught_up = self.caught_up();
+        let caught_up = running && self.caught_up();
         let scan = (self.scan.zip(r.filters))
-            .filter(|_| self.running && !caught_up)
+            .filter(|_| running && !caught_up)
             .map(|(scan, filters)| ScanProgress {
                 from_height: scan.from,
                 height: scan.height,
@@ -720,7 +735,7 @@ impl SyncTracker {
             filters,
             row(SyncPhase::Masternodes, r.masternodes),
         ];
-        let active_phase = if !self.running || caught_up {
+        let active_phase = if !running || caught_up {
             None
         } else {
             [
@@ -736,7 +751,7 @@ impl SyncTracker {
             .map(|(phase, _)| phase)
         };
         SyncSnapshot {
-            running: self.running,
+            running,
             checking: (self.checking)
                 .filter(|(since, _)| !self.running && since.elapsed() >= CHECK_QUIET)
                 .map(|(_, check)| check),
@@ -746,13 +761,13 @@ impl SyncTracker {
             tip_height: self.tip_height(),
             tip_time: self.current_tip_time(),
             chainlock_height: r.chainlock_height,
-            connected_peers: if self.running {
+            connected_peers: if running {
                 u32::try_from(self.peers.len()).unwrap_or(u32::MAX)
             } else {
                 0
             },
             caught_up,
-            seconds_since_progress: (self.running && !caught_up)
+            seconds_since_progress: (running && !caught_up)
                 .then(|| self.last_progress.elapsed().as_secs()),
         }
     }
@@ -1297,6 +1312,21 @@ mod tests {
         assert_eq!(tracker.snapshot().checking, None);
         tracker.set_checking(check);
         assert_eq!(tracker.snapshot().checking, None, "the next start");
+    }
+
+    /// A run that failed shows as one that is off, until it is started again.
+    #[test]
+    fn a_failed_run_reads_stopped_until_the_next_start() {
+        let mut t = running();
+        assert!(t.snapshot().running);
+        assert!(t.set_failed(), "the snapshot changed");
+        assert!(!t.set_failed(), "told once");
+        let failed = t.snapshot();
+        assert!(!failed.running && !failed.caught_up);
+        assert_eq!((failed.connected_peers, failed.active_phase), (0, None));
+        t.set_running(false);
+        assert!(t.set_running(true) && t.snapshot().running);
+        assert!(!t.failed());
     }
 
     #[test]

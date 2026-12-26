@@ -183,6 +183,9 @@ pub(crate) struct PlatformRuntime {
     pub(super) supervisor: Mutex<Option<Supervisor>>,
     /// Orders `start_spv`, `stop_spv` and `reset_chain_data`.
     pub(crate) lifecycle: tokio::sync::Mutex<()>,
+    /// Tests: the state [`NetworkSession::spv_state`] answers with.
+    #[cfg(test)]
+    pub(crate) spv_state_in_tests: std::sync::Mutex<Option<SpvState>>,
     startup: RwLock<HashMap<WalletId, DashPayStartup>>,
     /// Wallets whose last bring-up ended before SPV could verify Platform
     /// (strict trust): masternode sync runs them again (`supervise`).
@@ -733,6 +736,8 @@ impl PlatformRuntime {
             funds_off_in_tests: AtomicBool::new(false),
             supervisor: Mutex::new(None),
             lifecycle: tokio::sync::Mutex::new(()),
+            #[cfg(test)]
+            spv_state_in_tests: std::sync::Mutex::new(None),
             startup: RwLock::new(HashMap::new()),
             looked_unverifiable: Mutex::default(),
             hub,
@@ -1505,6 +1510,10 @@ impl NetworkSession {
     }
 
     pub(crate) fn platform_spv_state(&self, manager: &Manager) -> SpvState {
+        #[cfg(test)]
+        if let Some(state) = *guard(&self.platform.spv_state_in_tests) {
+            return state;
+        }
         self.platform.spv_state(manager.spv().is_started())
     }
 

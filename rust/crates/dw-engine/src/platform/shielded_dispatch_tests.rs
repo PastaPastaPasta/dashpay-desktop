@@ -1925,8 +1925,16 @@ fn every_spend_through_the_library_is_unavailable_while_key_set_spends_are_off()
                         .await)
                             .map(|_| ())
                     }
-                    "withdraw" => (pool::unshield(&s, wallet, &lib, NOTE, None, "unknown", false)
-                        .await)
+                    "withdraw" => (pool::unshield(
+                        &s,
+                        wallet,
+                        &lib,
+                        NOTE,
+                        None,
+                        "unknown",
+                        (false, crate::platform::MovePurpose::Own),
+                    )
+                    .await)
                         .map(|_| ()),
                     _ => {
                         (pool::unshield_to_platform(&s, wallet, &lib, NOTE, None, "unknown", false)

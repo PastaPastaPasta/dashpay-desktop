@@ -13,6 +13,7 @@ import { t } from "../../i18n";
 import type { Chain, Unit } from "../../format/amount";
 import { failureText, Model } from "../../onboarding/model";
 import { moveErrorText } from "../../platform/move";
+import { withRestart } from "./paymentSync";
 import { SHIELDED_CODES } from "../../api/pending";
 import { shieldedErrorText } from "../../shielded/flow";
 import { GrantModel, namedElsewhere, PAYMENT_PROMPT, type NamedRequest } from "../../tools/grant";
@@ -102,13 +103,17 @@ export function routeErrorText(e: unknown, call: Busy, f: RouteErrorFormat, sour
   return sendErrorText(e, f.chain, f.unit)?.text ?? t("pay.route.refused.failed");
 }
 
+/** Whether `v` goes on by itself only while the wallet syncs: its first step is on its way, or in and to be paid from. */
+export const routeWaitsForSync = (v: SendRouteView): boolean => v.state.kind === "moving" || (v.state.kind === "ready" && v.auto.kind === "armed");
+
 /** What a route's sheet says of its state, claiming of step 1 and of the funds only what the engine
  * saw (`step1Known`, `arrivedDuffs`). An armed ready route waits for the next unlock on an `encrypted`
  * wallet (a fresh signing window), for the network otherwise. */
-export function routeText(v: SendRouteView, amount: (duffs: number) => string, encrypted = true): string {
+export function routeText(v: SendRouteView, amount: (duffs: number) => string, encrypted = true, syncOff = false): string {
   const source = sourceName(v.source);
   switch (v.state.kind) {
     case "moving":
+      if (syncOff) return withRestart(t("pay.route.card.movingSyncOff", { resume: t("pay.route.card.finish") }));
       return v.auto.kind === "armed" ? t("pay.route.card.movingAuto") : t("pay.route.card.moving");
     case "ready":
       // Ready stays ready once the funds arrived: they may have been spent since, or arrived short.
@@ -116,6 +121,7 @@ export function routeText(v: SendRouteView, amount: (duffs: number) => string, e
       if (v.arrivedDuffs < v.amountDuffs) return t("pay.route.card.readyShort", { amount: amount(v.amountDuffs) });
       if (v.auto.kind === "awaitingPassphrase") return t("pay.route.card.awaitingPassphrase", { resume: t("pay.route.card.finish") });
       if (v.auto.kind !== "armed") return t("pay.route.card.ready");
+      if (syncOff) return withRestart(t("pay.route.card.readySyncOff", { resume: t("pay.route.card.finish") }));
       return encrypted ? t("pay.route.card.readyAuto") : t("pay.route.card.readyAutoOpen");
     case "sent":
       return t("pay.route.card.sent");
@@ -143,15 +149,17 @@ export type RouteProgress = { kind: "sending" } | { kind: "sent" } | { kind: "st
 /** Whether Resume is offered: the funds are ready and nothing sends them on its own. */
 export const routeResumable = (v: SendRouteView): boolean => v.state.kind === "ready" && v.auto.kind !== "armed";
 
-export function routeProgress(v: SendRouteView, f: RouteErrorFormat): RouteProgress {
+export function routeProgress(v: SendRouteView, f: RouteErrorFormat, syncOff = false): RouteProgress {
   if (v.state.kind === "sent") return { kind: "sent" };
   const stopped = (text: string): RouteProgress => ({ kind: "stopped", text, resume: routeResumable(v), ended: !routeOpen(v) });
   const refused = autoRefusalText(v, f);
   if (refused !== null) return stopped(refused);
   // Armed, and step 2 pays from what step 1 moved: nothing is asked of the user.
   const short = v.state.kind === "ready" && v.arrivedDuffs < v.amountDuffs;
-  if (routeOpen(v) && v.auto.kind === "armed" && !short) return { kind: "sending" };
-  return stopped(routeText(v, f.duffs));
+  // While the sync is off nothing sees what step 1 moved, and nothing is sent.
+  const waits = syncOff && routeWaitsForSync(v);
+  if (routeOpen(v) && v.auto.kind === "armed" && !short && !waits) return { kind: "sending" };
+  return stopped(routeText(v, f.duffs, true, syncOff));
 }
 
 /** The payment step 2 makes, which Start and Finish approve. */

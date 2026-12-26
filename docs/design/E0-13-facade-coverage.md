@@ -365,6 +365,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `NetworkSession::next_receive_address` | dw-engine/src/receive.rs | `bip70_broadcast`, `cardsrelay_gift_card_purchase`, `ctx_gift_card_request_broadcast`, `next_receive_address` |
 | `NetworkSession::node_info` | dw-engine/src/tools.rs | `node_info` |
 | `NetworkSession::payment_authentication` | dw-engine/src/keys.rs | `payment_authentication` |
+| `NetworkSession::payment_sync` | dw-engine/src/platform/payment_sync.rs | `payment_sync`, `send_route_start` |
 | `NetworkSession::peers` | dw-engine/src/sync.rs | `peers` |
 | `NetworkSession::pending_invitations` | dw-engine/src/platform/invitations.rs | `pending_invitations` |
 | `NetworkSession::platform_context_ready` | dw-engine/src/session.rs | excluded (network): internal: `warnings` reports it (`platformContextUnavailable`), with the engine's notice |

@@ -1,0 +1,52 @@
+import { useEffect, useState } from "react";
+import { useBackend, usePaymentSync } from "../../api/queries";
+import { t } from "../../i18n";
+import { paymentSyncText } from "./paymentSync";
+
+/** How long a start may take before the review says that it takes longer than usual. */
+export const STARTING_LIMIT_MS = 60_000;
+
+/** How long the wallet's first answer may take before the review says that there is none. */
+export const ANSWER_LIMIT_MS = 1_000;
+
+/** `text`: why the payment is held; `null` before the first answer. It comes well within the moment Send takes no press
+ * anyway (`ARM_MS`), so Send keeps its look until then. */
+export interface SyncHold {
+  held: boolean;
+  text: string | null;
+}
+const FREE: SyncHold = { held: false, text: null };
+
+/** What holds a payment that waits for Dash (`waits`) in its review: it goes only once the wallet answered that it syncs.
+ * Nothing is approved or moved meanwhile, and the review closes as ever. */
+export function usePaymentSyncHold(waits: boolean): SyncHold {
+  const asks = useBackend().paymentSync !== undefined;
+  const { data: state, isError, errorUpdateCount } = usePaymentSync(waits);
+  // Each new try takes the last one's error back until there was an answer: it stays failed until then.
+  const failed = isError || (state === undefined && errorUpdateCount > 0);
+  const starting = waits && state === "starting";
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!starting) return;
+    const timer = setTimeout(() => setLate(true), STARTING_LIMIT_MS);
+    return () => {
+      clearTimeout(timer);
+      setLate(false);
+    };
+  }, [starting]);
+  const pending = waits && asks && state === undefined && !failed;
+  const [silent, setSilent] = useState(false);
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setTimeout(() => setSilent(true), ANSWER_LIMIT_MS);
+    return () => {
+      clearTimeout(timer);
+      setSilent(false);
+    };
+  }, [pending]);
+  if (!waits || !asks) return FREE;
+  if (failed || silent) return { held: true, text: t("pay.sync.unread") };
+  if (state === undefined) return { held: true, text: null };
+  const text = paymentSyncText(state, late);
+  return { held: text !== null, text };
+}

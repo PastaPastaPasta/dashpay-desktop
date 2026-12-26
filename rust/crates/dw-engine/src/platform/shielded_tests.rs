@@ -557,6 +557,8 @@ pub(crate) struct FakeShielded {
     no_keyset: AtomicBool,
     /// What the next `sync_now` does before it returns (a pass's writes).
     pub(super) on_sync: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// What the next read of the notes to spend does before it answers.
+    pub(super) on_sources: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// Run once at the next receive address issued, before it is answered.
     pub(super) on_receive_address: Mutex<Option<OnReceiveAddress>>,
     /// Runs as each read of all the notes begins.
@@ -852,6 +854,7 @@ impl Default for FakeShielded {
             unhooked: AtomicBool::new(false),
             no_keyset: AtomicBool::new(false),
             on_sync: Mutex::default(),
+            on_sources: Mutex::default(),
             on_receive_address: Mutex::default(),
             on_notes_read: Mutex::default(),
             on_refresh: Mutex::default(),
@@ -1441,6 +1444,9 @@ impl ShieldedLib for FakeShielded {
     async fn spend_sources(
         &self,
     ) -> Result<std::collections::BTreeMap<u32, Vec<ShieldedNote>>, PlatformError> {
+        if let Some(run) = self.on_sources.lock().unwrap().take() {
+            run();
+        }
         let mut sources = std::collections::BTreeMap::new();
         for account in self.accounts().await {
             sources.insert(account, Vec::new());
@@ -2881,6 +2887,39 @@ fn a_tip_waits_for_a_pending_redrive_before_redeeming_the_grant() {
     assert_eq!(sent.unwrap().state, ShieldedSpendState::Done);
 }
 
+/// A payment's move waits for the sync, as nothing else shows its Dash
+/// ([`crate::platform::MovePurpose`]). A send that pays an invoice moves
+/// nothing to the Dash wallet, so it goes in every state.
+#[test]
+fn a_send_pays_its_invoice_with_the_sync_off() {
+    for (n, state) in [crate::SpvState::Stopped, crate::SpvState::Starting]
+        .into_iter()
+        .enumerate()
+    {
+        let fx = Fixture::new(0);
+        let wallet = fx.wallet;
+        *fx.s.platform.spv_state_in_tests.lock().unwrap() = Some(state);
+        let lib = Arc::new(FakeShielded::hooked_to(&fx.s, wallet));
+        let key = [n as u8 + 1; 32];
+        let grant = fx.grant(10 * NOTE);
+        let sent = run(&fx, &lib, move |s, lib| async move {
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(600);
+            let options = crate::platform::ShieldedSendOptions {
+                invoice: Some(crate::platform::ShieldedInvoice { key, deadline }),
+                ..Default::default()
+            };
+            let to = (&*payee_text(), NOTE);
+            pool::send(&s, wallet, &*lib, to, None, &grant, options).await
+        });
+        assert_eq!(sent.unwrap().state, ShieldedSpendState::Done, "{state:?}");
+        let s = Arc::clone(&fx.s);
+        let paid = fx
+            .engine
+            .block_on(async move { s.invoice_payment(key).await });
+        assert!(paid.unwrap().is_some(), "{state:?}");
+    }
+}
+
 /// A send names its invoice to the hook while the library signs it, and only
 /// then: the invoice is bound to the transition that pays it, a second send of
 /// it is refused before its grant, and a send of no invoice binds none.
@@ -3253,9 +3292,17 @@ fn a_failed_spend_keeps_its_quote_and_maps_the_librarys_error() {
         let l = lease.clone();
         let got = run(&fx, &lib, move |s, lib| async move {
             match unshield {
-                true => pool::unshield(&s, wallet, &*lib, credits, None, &l, false)
-                    .await
-                    .map(drop),
+                true => pool::unshield(
+                    &s,
+                    wallet,
+                    &*lib,
+                    credits,
+                    None,
+                    &l,
+                    (false, crate::platform::MovePurpose::Own),
+                )
+                .await
+                .map(drop),
                 false => pool::send(
                     &s,
                     wallet,
@@ -3308,7 +3355,16 @@ fn a_held_pool_floor_refusal_of_unshield_to_core_carries_the_pool_floor_reason()
     ));
     let lease = fx.flow(FlowKind::ShieldedSpend, vec![fx.grant(10 * NOTE)]);
     let out = run(&fx, &lib, move |s, lib| async move {
-        pool::unshield(&s, wallet, &*lib, credits, None, &lease, false).await
+        pool::unshield(
+            &s,
+            wallet,
+            &*lib,
+            credits,
+            None,
+            &lease,
+            (false, crate::platform::MovePurpose::Own),
+        )
+        .await
     })
     .unwrap();
     assert_eq!(out.state, ShieldedSpendState::Pending);
@@ -3324,7 +3380,16 @@ fn a_held_pool_floor_refusal_of_unshield_to_core_carries_the_pool_floor_reason()
     });
     let lease = fx.flow(FlowKind::ShieldedSpend, vec![fx.grant(10 * NOTE)]);
     let out = run(&fx, &lib, move |s, lib| async move {
-        pool::unshield(&s, wallet, &*lib, credits, None, &lease, false).await
+        pool::unshield(
+            &s,
+            wallet,
+            &*lib,
+            credits,
+            None,
+            &lease,
+            (false, crate::platform::MovePurpose::Own),
+        )
+        .await
     })
     .unwrap();
     assert_eq!(out.state, ShieldedSpendState::Pending);
@@ -3345,7 +3410,16 @@ fn an_unshield_pays_the_address_given_or_a_fresh_receive_address() {
         let lease = fx.flow(FlowKind::ShieldedSpend, vec![fx.grant(10 * NOTE)]);
         let t = to.clone();
         let out = run(&fx, &lib, move |s, lib| async move {
-            pool::unshield(&s, wallet, &*lib, credits, t.as_deref(), &lease, false).await
+            pool::unshield(
+                &s,
+                wallet,
+                &*lib,
+                credits,
+                t.as_deref(),
+                &lease,
+                (false, crate::platform::MovePurpose::Own),
+            )
+            .await
         })
         .unwrap();
         let want = to.unwrap_or_else(|| lib.receive.clone());
@@ -3768,7 +3842,16 @@ fn an_unconfirmed_spend_stays_pending_until_a_scan_resolves_it() {
         let syncs = lib.syncs.load(Ordering::SeqCst);
         let out = run(&fx, &lib, move |s, lib| async move {
             if unshield {
-                pool::unshield(&s, wallet, &*lib, credits, None, &l, false).await
+                pool::unshield(
+                    &s,
+                    wallet,
+                    &*lib,
+                    credits,
+                    None,
+                    &l,
+                    (false, crate::platform::MovePurpose::Own),
+                )
+                .await
             } else {
                 pool::send(
                     &s,
@@ -3898,9 +3981,18 @@ fn a_refusal_while_shielded_syncs_is_not_synced_with_what_it_waits_for() {
                             .await,
                         )
                     }
-                    "unshield" => {
-                        wait_of(pool::unshield(&s, wallet, lib, credits, None, &grant, false).await)
-                    }
+                    "unshield" => wait_of(
+                        pool::unshield(
+                            &s,
+                            wallet,
+                            lib,
+                            credits,
+                            None,
+                            &grant,
+                            (false, crate::platform::MovePurpose::Own),
+                        )
+                        .await,
+                    ),
                     "address" => wait_of(pool::receive_address(lib).await),
                     other => unreachable!("{other}"),
                 };
@@ -4081,7 +4173,16 @@ fn a_spend_the_library_kept_no_record_of_is_marked_and_gates_the_next_spends() {
         let g = grant.clone();
         let refused = run(&fx, &lib, move |s, lib| async move {
             code(if unshield {
-                pool::unshield(&s, wallet, &*lib, credits, None, &g, false).await
+                pool::unshield(
+                    &s,
+                    wallet,
+                    &*lib,
+                    credits,
+                    None,
+                    &g,
+                    (false, crate::platform::MovePurpose::Own),
+                )
+                .await
             } else {
                 pool::send(
                     &s,
@@ -4104,7 +4205,16 @@ fn a_spend_the_library_kept_no_record_of_is_marked_and_gates_the_next_spends() {
         let l = lease(&fx);
         let out = run(&fx, &lib, move |s, lib| async move {
             if unshield {
-                pool::unshield(&s, wallet, &*lib, credits, None, &l, true).await
+                pool::unshield(
+                    &s,
+                    wallet,
+                    &*lib,
+                    credits,
+                    None,
+                    &l,
+                    (true, crate::platform::MovePurpose::Own),
+                )
+                .await
             } else {
                 pool::send(
                     &s,
@@ -6280,7 +6390,14 @@ fn the_spends_off_refusals_wait_for_no_pass() {
                     invoice: None,
                 }
             )),
-            refused!(dp.unshield_to_core(1, None, String::new(), true, None)),
+            refused!(dp.unshield_to_core(
+                1,
+                None,
+                String::new(),
+                true,
+                crate::platform::MovePurpose::Own,
+                None
+            )),
             refused!(dp.unshield_to_platform(1, None, String::new(), true, None, None)),
             refused!(dp.shield_from_core(one, String::new(), None)),
             refused!(dp.shield_mixed_coins(String::new())),
@@ -7335,8 +7452,14 @@ fn shielded_spends_respect_the_runtime_disable_override() {
                 grant.clone(),
                 Default::default(),
             ));
-            let unshielded =
-                engine.block_on(dp.unshield_to_core(CREDITS, None, grant.clone(), false, None));
+            let unshielded = engine.block_on(dp.unshield_to_core(
+                CREDITS,
+                None,
+                grant.clone(),
+                false,
+                crate::platform::MovePurpose::Own,
+                None,
+            ));
             let kept = (s.vault())
                 .grant_purpose(&grant, dw_vault::GrantKind::PlatformOp, Some(&wallet.0))
                 .is_ok();
@@ -8425,7 +8548,15 @@ fn a_confirmed_move_completes_before_the_refresh_and_asks_for_it_in_the_backgrou
                     &s,
                     wallet,
                     Some(43),
-                    pool::unshield(&s, wallet, &*lib, NOTE, None, &lease, false),
+                    pool::unshield(
+                        &s,
+                        wallet,
+                        &*lib,
+                        NOTE,
+                        None,
+                        &lease,
+                        (false, crate::platform::MovePurpose::Own),
+                    ),
                     |o| move_progress::spend_outcome(o.state),
                 )
                 .await
@@ -8900,7 +9031,16 @@ fn a_spend_is_refused_while_the_library_cannot_spend_from_the_key_set() {
         let g = grant.clone();
         let refused = run(&fx, &lib, move |s, lib| async move {
             code(if unshield {
-                pool::unshield(&s, wallet, &*lib, NOTE, None, &g, false).await
+                pool::unshield(
+                    &s,
+                    wallet,
+                    &*lib,
+                    NOTE,
+                    None,
+                    &g,
+                    (false, crate::platform::MovePurpose::Own),
+                )
+                .await
             } else {
                 pool::send(
                     &s,
@@ -9171,7 +9311,16 @@ fn a_spend_is_refused_while_the_hook_is_not_set() {
         let g = grant.clone();
         let refused = run(&fx, &lib, move |s, lib| async move {
             code(if unshield {
-                pool::unshield(&s, wallet, &*lib, NOTE, None, &g, false).await
+                pool::unshield(
+                    &s,
+                    wallet,
+                    &*lib,
+                    NOTE,
+                    None,
+                    &g,
+                    (false, crate::platform::MovePurpose::Own),
+                )
+                .await
             } else {
                 pool::send(
                     &s,
@@ -9208,7 +9357,16 @@ fn a_spend_is_refused_while_the_hook_is_not_set() {
         let g = grant.clone();
         let refused = run(&fx, &lib, move |s, lib| async move {
             code(if unshield {
-                pool::unshield(&s, wallet, &*lib, NOTE, None, &g, false).await
+                pool::unshield(
+                    &s,
+                    wallet,
+                    &*lib,
+                    NOTE,
+                    None,
+                    &g,
+                    (false, crate::platform::MovePurpose::Own),
+                )
+                .await
             } else {
                 pool::send(
                     &s,
@@ -9272,7 +9430,18 @@ fn a_spend_is_unavailable_while_key_set_spends_are_off() {
                     )
                     .await,
                 ),
-                "withdraw" => code(pool::unshield(&s, wallet, &*lib, NOTE, None, &g, false).await),
+                "withdraw" => code(
+                    pool::unshield(
+                        &s,
+                        wallet,
+                        &*lib,
+                        NOTE,
+                        None,
+                        &g,
+                        (false, crate::platform::MovePurpose::Own),
+                    )
+                    .await,
+                ),
                 _ => {
                     code(pool::unshield_to_platform(&s, wallet, &*lib, NOTE, None, &g, false).await)
                 }
@@ -9316,7 +9485,16 @@ fn a_failed_send_is_an_error_only_when_the_library_holds_nothing_of_it() {
         let lease = fx.flow(FlowKind::ShieldedSpend, vec![fx.grant(10 * NOTE)]);
         run(&fx, &lib, move |s, lib| async move {
             if unshield {
-                pool::unshield(&s, wallet, &*lib, credits, None, &lease, false).await
+                pool::unshield(
+                    &s,
+                    wallet,
+                    &*lib,
+                    credits,
+                    None,
+                    &lease,
+                    (false, crate::platform::MovePurpose::Own),
+                )
+                .await
             } else {
                 pool::send(
                     &s,
@@ -9403,7 +9581,16 @@ fn a_failed_send_the_library_still_holds_armed_is_pending() {
         let lease = fx.flow(FlowKind::ShieldedSpend, vec![fx.grant(10 * NOTE)]);
         run(&fx, &lib, move |s, lib| async move {
             if unshield {
-                pool::unshield(&s, wallet, &*lib, credits, None, &lease, false).await
+                pool::unshield(
+                    &s,
+                    wallet,
+                    &*lib,
+                    credits,
+                    None,
+                    &lease,
+                    (false, crate::platform::MovePurpose::Own),
+                )
+                .await
             } else {
                 pool::send(
                     &s,

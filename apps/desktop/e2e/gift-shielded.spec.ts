@@ -3,6 +3,7 @@ import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
 import { windowCheckout } from "./giftCheckout";
 import { CHECKOUT_KINDS } from "./giftCheckoutUnit";
+import { cardsrelayCard, cardsrelayOrder, dashWalletHolds, giftRow, openGift, pricesOn, reaches, toStores } from "./giftShielded";
 import { fixtureUrl, FUNCTIONAL_THEMES, type Theme } from "./helpers";
 import { expectLanguagesFit } from "./languageFit";
 
@@ -12,59 +13,6 @@ import { expectLanguagesFit } from "./languageFit";
 // as soon as that Dash is in, so the seller gets an ordinary Dash payment. No sheet of the move
 // ever shows. Where the wallet knows a price for DASH and one send from Shielded pays the whole card,
 // a CardsRelay order asks for a Shielded payment instead, and that one send pays it.
-
-const giftRow = (page: Page, key: string) => page.locator(`[data-testid="explore-merchant-row"][data-gift-key="${key}"]`);
-
-async function toStores(page: Page) {
-  await page.getByTestId("sidebar-explore").click();
-  await page.getByTestId("explore-scope-all").click();
-}
-
-async function openGift(page: Page, key: string) {
-  await giftRow(page, key).click();
-  const buy = page.getByTestId("explore-detail-pane").getByTestId("explore-buy-gift-card");
-  const pane = page.getByTestId("gift-purchase-pane");
-  await expect(pane.or(buy)).toBeVisible();
-  if (!(await pane.isVisible())) await buy.click();
-  await expect(pane).toBeVisible();
-}
-
-/** The Dash wallet holds `duffs` it can spend (none: nothing at all); the Shielded balance stays. */
-async function dashWalletHolds(page: Page, duffs: number) {
-  await page.evaluate((duffs) => {
-    const f = window.__dwFixture!;
-    const w = f.world.wallets[0];
-    w.coins = w.coins.map((c, i) => (i === 0 && duffs > 0 ? { ...c, amount: duffs, spendable: true, reserved: false, userLocked: false } : { ...c, spendable: false }));
-    f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId: w.summary.walletId, balances: null });
-  }, duffs);
-}
-
-/** What the move brought reaches the Dash wallet as the engine holds it: the wallet's own coin, in no
- * block yet, which a payment spends at once (the fixture's move adds to the pending balance alone). */
-async function reaches(page: Page, duffs: number) {
-  await page.evaluate((duffs) => {
-    const f = window.__dwFixture!;
-    const w = f.world.wallets[0];
-    const txid = "5d".repeat(32);
-    const unconfirmed = w.rows.find((r) => r.status.kind === "unconfirmed")!;
-    w.coins = [
-      ...w.coins,
-      { ...w.coins[0], outpoint: { txid, vout: 0 }, amount: duffs, confirmations: 0, blockHeight: null, instantLocked: false, chainLocked: false, isChange: false, spendable: false, reserved: false, userLocked: false },
-    ];
-    w.rows.unshift({ ...unconfirmed, txid, txType: "platformTransfer", category: "platform", amount: duffs, label: null });
-    for (const p of f.world.pending.shielded!.purchases ?? []) p.arrived = true;
-    f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId: w.summary.walletId, balances: null });
-  }, duffs);
-}
-
-async function pricesOn(page: Page, price: string) {
-  await page.evaluate((price) => {
-    const f = window.__dwFixture!;
-    f.world.rates.settings = { enabled: true, currency: "USD", disclosed: true };
-    f.world.rates.cached = [{ code: "USD", price, rateAt: Math.floor(Date.now() / 1000), source: "ctx" }];
-    f.emit({ kind: "rates" });
-  }, price);
-}
 
 /** The change coins this wallet's payments made. */
 const changeMade = (page: Page) =>
@@ -96,36 +44,6 @@ async function piggy(page: Page, theme: Theme) {
   await page.getByTestId("explore-my-cards-back").click();
   await page.getByTestId("explore-scope-all").click();
   await page.getByLabel("Search merchants").fill("Market");
-}
-
-/** CardsRelay on and its $25 card picked, the Dash wallet holding `duffs`. */
-async function cardsrelayCard(page: Page, theme: Theme, duffs: number, price: string | null = null, network: "testnet" | "mainnet" = "testnet") {
-  await page.goto(fixtureUrl("funded", theme, `&network=${network}`));
-  await expect(page.getByTestId("sidebar-home")).toBeVisible();
-  await page.getByTestId("sidebar-settings").click();
-  await page.getByRole("checkbox", { name: "CardsRelay", exact: true }).check({ timeout: 3000 });
-  await toStores(page);
-  await expect(giftRow(page, "fixture barcode")).toBeVisible();
-  await dashWalletHolds(page, duffs);
-  if (price !== null) await pricesOn(page, price);
-  await openGift(page, "fixture barcode");
-  await page.getByTestId("gift-amount-2500").click();
-}
-
-/** `cardsrelayCard`'s card as an unpaid order at its checkout. */
-async function cardsrelayOrder(...card: Parameters<typeof cardsrelayCard>) {
-  const [page] = card;
-  await cardsrelayCard(...card);
-  await expect(page.getByTestId("gift-insufficient")).toHaveCount(0);
-  await page.getByTestId("gift-quote-submit").click();
-  const panel = page.getByTestId("cardsrelay-account-panel");
-  await panel.getByLabel("Email", { exact: true }).fill("buyer@example.invalid");
-  await page.getByRole("button", { name: "Send login code" }).click();
-  await page.getByLabel("Verification code", { exact: true }).fill("123456");
-  await page.getByRole("button", { name: "Verify" }).click();
-  await expect(panel).toHaveCount(0);
-  await page.getByTestId("gift-quote-submit").click();
-  await expect(page.getByTestId("gift-order-pane")).toBeVisible();
 }
 
 /** Send on the review: one authorization, as for any payment. */
@@ -246,6 +164,17 @@ const littleShielded = (page: Page) =>
       clearInterval(at);
     }, 5);
   });
+
+test("a card paid straight from Shielded needs no sync: no Dash is waited for", async ({ page }) => {
+  await cardsrelayOrder(page, "light", 0, "200");
+  await page.evaluate(() => void (window.__dwFixture!.world.paymentSync = "stopped"));
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await expect(page.getByTestId("pay-confirm-address")).toContainText("tdash1z");
+  await expect(page.getByTestId("pay-sync-hold")).toHaveCount(0);
+  await confirm(page);
+  await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible({ timeout: 15_000 });
+  expect(await made(page, ["payment_sync", "cardsrelay_gift_card_pay_shielded"])).toEqual(["cardsrelay_gift_card_pay_shielded"]);
+});
 
 test("a small card one Shielded send pays is offered where Shielded could not move the Dash first", async ({ page }) => {
   // About 0.0124 DASH at $2,000. A move brings the payment's 0.002 for its fee too, so Shielded is short of that way alone.
