@@ -2302,6 +2302,30 @@ fn a_failed_spv_start_is_not_tried_again_while_the_session_closes() {
     engine.block_on(engine.shutdown()).unwrap();
 }
 
+/// A close that begins just as the watch is about to start SPV again lets go of
+/// the wallet store at once: the network opens again right after it.
+#[test]
+fn a_close_lets_go_of_the_store_while_spv_is_about_to_start_again() {
+    let dir = dw_testutil::private_tempdir();
+    let engine = engine(dir.path(), 2);
+    let session = offline_testnet(&engine);
+    let spv = session.data_dir().join(crate::session::SPV_DIR);
+    std::fs::write(&spv, b"").unwrap();
+    engine.block_on(session.start_spv()).unwrap_err();
+    let pause = Arc::<crate::coins::TestPause>::default();
+    *guard(&session.pause_revive) = Some(Arc::clone(&pause));
+    wait_until("the watch", Duration::from_secs(20), || {
+        pause.reached.load(Ordering::SeqCst)
+    });
+    let store = Arc::downgrade(&session.live().unwrap().persister);
+    let closed = engine.block_on(engine.close_network(DashNetwork::Testnet));
+    assert!(closed.unwrap());
+    assert_eq!(store.strong_count(), 0);
+    drop(offline_testnet(&engine));
+    pause.release.notify_one();
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
 /// A sync that is off for Wi-Fi stays off: what starts a failed one again must
 /// not use mobile data. Let go, it is started again by who held it, and kept
 /// going as before.

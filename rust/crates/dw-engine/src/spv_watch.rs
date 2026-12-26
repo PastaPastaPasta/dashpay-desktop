@@ -68,9 +68,13 @@ impl NetworkSession {
                 down = None;
                 pause = (pause * 2).min(PAUSE_MAX);
                 // The start enters by itself: a switch or a close waits for
-                // this guard, and the start would wait for them.
+                // this guard, and the start would wait for them. A close then
+                // waits for the manager's last holder too.
+                drop(manager);
                 drop(op);
-                if let Err(error) = session.revive_spv(&manager).await {
+                #[cfg(test)]
+                crate::coins::pause_at(&session.pause_revive).await;
+                if let Err(error) = session.revive_spv().await {
                     tracing::warn!(%error, "SPV was not started again");
                 }
             }
@@ -97,11 +101,12 @@ impl NetworkSession {
             && (ended || !manager.spv().is_running())
     }
 
-    async fn revive_spv(self: &Arc<Self>, manager: &Manager) -> Result<(), EngineError> {
+    async fn revive_spv(self: &Arc<Self>) -> Result<(), EngineError> {
         {
             let _op = self.enter().await?;
+            let manager = self.manager()?;
             let _lifecycle = self.platform.lifecycle.lock().await;
-            if !self.spv_is_down(manager) {
+            if !self.spv_is_down(&manager) {
                 return Ok(());
             }
             #[cfg(test)]
@@ -110,7 +115,7 @@ impl NetworkSession {
             // Only a stop joins what an earlier run left, the client of one that
             // ended too, and nothing starts before that. One that takes too long
             // is joined the next time.
-            self.stop_spv_inner(manager).await?;
+            self.stop_spv_inner(&manager).await?;
         }
         // As any start: a stop, a hold and a quit can cancel it.
         self.schedule_spv(true).await

@@ -640,6 +640,9 @@ pub struct NetworkSession {
     /// Tests: how often SPV was started again by itself.
     #[cfg(test)]
     pub(crate) spv_revived: AtomicU64,
+    /// Tests: the watch waits here before it starts SPV again.
+    #[cfg(test)]
+    pub(crate) pause_revive: Mutex<Option<Arc<crate::coins::TestPause>>>,
     /// The replacement client's run that needs pending-send replay, or zero.
     pub(crate) rebroadcast_replay: AtomicU64,
     pub(crate) rebroadcast_replay_gate: tokio::sync::Mutex<()>,
@@ -1276,6 +1279,8 @@ impl NetworkSession {
             spv_ended: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]
             spv_revived: AtomicU64::new(0),
+            #[cfg(test)]
+            pause_revive: Mutex::default(),
             rebroadcast_replay: AtomicU64::new(0),
             rebroadcast_replay_gate: tokio::sync::Mutex::new(()),
             coinjoin: crate::coinjoin::CoinJoinRuntime::new(coinjoin_settings),
