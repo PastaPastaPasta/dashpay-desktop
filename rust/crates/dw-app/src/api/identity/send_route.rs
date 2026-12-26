@@ -484,7 +484,16 @@ pub(crate) async fn start(
         auto: true,
         spend_grant: Some(spend_grant),
     };
-    let (record, running) = session.route_begin(wallet, plan, &evidence).await?;
+    // From here on nothing but the user stops the sync before step 2 is sent.
+    let waits = engine::Waiting::Route(wallet);
+    session.payment_waits(wallet, waits).await?;
+    let (record, running) = match session.route_begin(wallet, plan, &evidence).await {
+        Ok(begun) => begun,
+        Err(e) => {
+            session.payment_waits_no_more(waits);
+            return Err(e.into());
+        }
+    };
     let id = record.id.clone();
     let moved = match source {
         SendRouteSource::Platform => dashpay
@@ -515,6 +524,13 @@ pub(crate) async fn start(
             .map(|o| Some(o.unresolved.map(|u| u.activity_id).unwrap_or_default()))
             .map_err(AppError::from),
     };
+    let may_come = match &moved {
+        Ok(sent) => sent.is_some(),
+        Err(e) => e.code == ErrorCode::Platform(PlatformCode::BroadcastUnknown),
+    };
+    if !may_come {
+        session.payment_waits_no_more(waits);
+    }
     let outcome = match moved {
         Ok(Some(reference)) => {
             let reference = (!reference.is_empty()).then_some(reference);

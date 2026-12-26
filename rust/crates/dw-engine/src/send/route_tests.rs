@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 use super::*;
+use crate::platform::{MovePurpose, PaymentSync, PlatformError, Waiting};
 use crate::send::route::{
     RouteAuto, RoutePlan, RouteRecord, RouteSource, RouteState, RouteStep1, RouteView,
     Step1Evidence, Step1Running, route_finish_cap, route_key,
@@ -2479,4 +2480,259 @@ fn funds_beyond_the_fee_step1_moved_come_back_as_change() {
     assert_eq!(paid_to(&paid, FOREIGN), AMOUNT);
     let out: u64 = paid.output.iter().map(|o| o.value).sum();
     assert_eq!(EXPECTED + 50_000 - out, 22_600, "the payment's own fee");
+}
+
+impl Fixture {
+    /// The sync runs and the wallet is not scanned again: a payment may wait.
+    fn syncs(&self) {
+        *self.session.platform.spv_state_in_tests.lock().unwrap() = Some(crate::SpvState::Running);
+        self.scanned();
+    }
+
+    /// Crediting coins moves the wallet's own scan height.
+    fn scanned(&self) {
+        (self.session).rescan_in_tests(self.wallet, PaymentSync::Ready);
+    }
+
+    /// What a host's stop for the connection's cost does: whether it stopped.
+    fn hold(&self) -> bool {
+        let held = self.session.hold_sync(|| false);
+        self.engine.block_on(held).unwrap()
+    }
+
+    fn payment_sync(&self, wallet: WalletId) -> PaymentSync {
+        let sync = self.session.payment_sync(wallet);
+        self.engine.block_on(sync).unwrap()
+    }
+}
+
+fn on_hold<T: std::fmt::Debug>(r: Result<T, PlatformError>) {
+    let state = PaymentSync::OnHold;
+    assert!(
+        matches!(&r, Err(PlatformError::SyncNotReady { state: s }) if *s == state),
+        "{r:?}"
+    );
+}
+
+/// A payment that waits for its Dash keeps a sync that is to stop for the
+/// connection's cost running until its broadcast has answered, whatever that is;
+/// so does one that can't be signed, is given up, or whose draft is closed.
+#[test]
+fn a_hold_waits_for_a_payment_until_it_is_sent_or_given_up() {
+    let f = fixture(false);
+    f.credit(1, 5 * COIN);
+    f.credit(2, 5 * COIN);
+    f.syncs();
+    let waiting = |broadcaster: Option<Arc<dyn crate::send::TestBroadcaster>>| {
+        f.session.let_sync_go_on();
+        f.scanned();
+        let draft = f.draft(vec![pay(FOREIGN, 10_000_000)]);
+        *draft.broadcaster.lock().unwrap() = broadcaster;
+        f.engine.block_on(draft.waits()).unwrap();
+        assert!(!f.hold(), "a payment is between its two steps");
+        draft
+    };
+    let prepare = |draft: &Arc<TxDraft>, grant| f.engine.block_on(draft.prepare(grant));
+    let grant = || f.spend_grant(10_000_000 + FEE_ROOM);
+
+    let draft = waiting(Some(Arc::new(AcceptBroadcast)));
+    let signed = prepare(&draft, grant()).unwrap();
+    assert!(!f.hold(), "signed, not sent");
+    f.engine.block_on(draft.broadcast(signed)).unwrap();
+    assert!(f.hold(), "sent");
+
+    let draft = waiting(Some(Arc::new(Refuse("no"))));
+    let signed = prepare(&draft, grant()).unwrap();
+    assert!(f.engine.block_on(draft.broadcast(signed)).is_err());
+    assert!(f.hold(), "not sent");
+
+    let draft = waiting(None);
+    assert!(prepare(&draft, "none".into()).is_err());
+    assert!(f.hold(), "it can't be signed");
+
+    let draft = waiting(None);
+    let signed = prepare(&draft, grant()).unwrap();
+    f.engine.block_on(draft.abandon(signed)).unwrap();
+    assert!(f.hold(), "given up");
+
+    let draft = waiting(None);
+    draft.waits_no_more();
+    assert!(f.hold(), "the page says so");
+
+    drop(waiting(None));
+    assert!(f.hold(), "its draft is closed");
+
+    let draft = waiting(None);
+    f.session.no_draft_waits();
+    assert!(f.hold(), "the page is gone");
+    drop(draft);
+}
+
+/// Ten minutes at most, by the clock that goes on while a phone sleeps, and by the
+/// one nobody sets back.
+#[test]
+fn a_payment_keeps_a_sync_on_for_ten_minutes_at_most() {
+    let f = fixture(false);
+    f.syncs();
+    let draft = f.draft(vec![pay(FOREIGN, 10_000_000)]);
+    for slept in [true, false] {
+        f.session.let_sync_go_on();
+        f.engine.block_on(draft.waits()).unwrap();
+        f.session
+            .payments_waited_in_tests(Duration::from_secs(590), slept);
+        assert!(!f.hold(), "{slept}");
+        f.session
+            .payments_waited_in_tests(Duration::from_secs(600), slept);
+        assert!(f.hold(), "{slept}");
+    }
+}
+
+/// A lock ends the wait for good, also one that is unlocked at once: the page
+/// closes its draft, and nothing signs the payment without the user.
+#[test]
+fn a_lock_ends_every_payments_wait() {
+    let f = fixture(true);
+    f.relock_and_unlock();
+    f.syncs();
+    let draft = f.draft(vec![pay(FOREIGN, 10_000_000)]);
+    f.engine.block_on(draft.waits()).unwrap();
+    let route = Waiting::Route(f.wallet);
+    let waits = f.session.payment_waits(f.wallet, route);
+    f.engine.block_on(waits).unwrap();
+    assert!(!f.hold());
+    f.relock_and_unlock();
+    assert!(!f.session.payment_is_waiting());
+    assert!(f.hold());
+}
+
+/// While a stop waits for one payment, no other begins, so none keeps a phone on
+/// mobile data after the other: a second one of the same wallet, or another
+/// wallet's. The one it waits for goes on, and so does the user's own move.
+#[test]
+fn one_payment_holds_a_stop_back_never_a_chain_of_them() {
+    let f = fixture(false);
+    f.syncs();
+    let first = f.draft(vec![pay(FOREIGN, 10_000_000)]);
+    let second = f.draft(vec![pay(FOREIGN, 10_000_000)]);
+    let other = WalletId([9; 32]);
+    f.engine.block_on(first.waits()).unwrap();
+    assert!(!f.hold());
+    on_hold(f.engine.block_on(second.waits()));
+    let theirs = f.session.payment_waits(other, Waiting::Route(other));
+    on_hold(f.engine.block_on(theirs));
+    assert_eq!(f.payment_sync(other), PaymentSync::OnHold);
+    assert_eq!(f.payment_sync(f.wallet), PaymentSync::Ready);
+    let moves = |wallet, purpose| {
+        let admitted = f.session.admit_move(wallet, purpose);
+        f.engine.block_on(admitted).map(|a| a.is_some())
+    };
+    assert!(moves(f.wallet, MovePurpose::Payment).unwrap());
+    on_hold(moves(other, MovePurpose::Payment));
+    assert!(!moves(other, MovePurpose::Own).unwrap());
+    first.waits_no_more();
+    on_hold(moves(f.wallet, MovePurpose::Payment));
+    assert!(f.hold());
+    *f.session.platform.spv_state_in_tests.lock().unwrap() = Some(crate::SpvState::Stopped);
+    assert_eq!(f.payment_sync(f.wallet), PaymentSync::OnHold);
+    f.session.let_sync_go_on();
+    assert_eq!(f.payment_sync(f.wallet), PaymentSync::Stopped);
+    f.syncs();
+    f.engine.block_on(second.waits()).unwrap();
+}
+
+/// A payment let in while the stop is under way: it is refused, or the stop sees
+/// it. Never both let through.
+#[test]
+fn a_payment_and_a_stop_at_the_same_moment_never_both_go() {
+    let f = fixture(false);
+    f.syncs();
+    let draft = f.draft(vec![pay(FOREIGN, 10_000_000)]);
+    let (mut paid, mut stopped) = (0, 0);
+    for turn in 0..200 {
+        f.session.let_sync_go_on();
+        draft.waits_no_more();
+        let (session, asks) = (Arc::clone(&f.session), Arc::clone(&draft));
+        let stop = f.session.rt.spawn(async move {
+            if turn % 2 == 0 {
+                tokio::task::yield_now().await;
+            }
+            session.hold_sync(|| false).await.unwrap()
+        });
+        let pay = f
+            .session
+            .rt
+            .spawn(async move { asks.waits().await.is_ok() });
+        let (stop, pay) = f.engine.block_on(async { (stop.await, pay.await) });
+        let (stop, pay) = (stop.unwrap(), pay.unwrap());
+        assert!(stop != pay, "turn {turn}: stopped {stop}, let in {pay}");
+        paid += u32::from(pay);
+        stopped += u32::from(stop);
+    }
+    assert_eq!(paid + stopped, 200);
+
+    // Let in, its grant not redeemed yet: the stop waits for that and then sees it.
+    f.session.let_sync_go_on();
+    draft.waits_no_more();
+    f.engine.block_on(draft.waits()).unwrap();
+    let admitted = f.session.admit_move(f.wallet, MovePurpose::Payment);
+    let guard = f.engine.block_on(admitted).unwrap();
+    let session = Arc::clone(&f.session);
+    let stop = f
+        .session
+        .rt
+        .spawn(async move { session.hold_sync(|| false).await.unwrap() });
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(!stop.is_finished());
+    drop(guard);
+    assert!(!f.engine.block_on(stop).unwrap());
+}
+
+/// A hold asks its host too, under the same guard.
+#[test]
+fn a_hold_leaves_the_sync_on_while_its_host_says_something_is_on_its_way() {
+    let f = fixture(false);
+    f.syncs();
+    let busy = f.session.hold_sync(|| true);
+    assert!(!f.engine.block_on(busy).unwrap());
+    assert!(f.hold());
+}
+
+/// Send's payment in two steps waits until its second one is sent, or until only
+/// the user can send it: a closed signing window, or less Dash than it needs.
+#[test]
+fn a_two_step_payment_waits_until_its_second_step_is_sent_or_needs_the_user() {
+    let waiting = |f: &Fixture| {
+        f.syncs();
+        let waits = f.session.payment_waits(f.wallet, Waiting::Route(f.wallet));
+        f.engine.block_on(waits).unwrap();
+        assert!(!f.hold());
+    };
+    let f = fixture(false);
+    f.accept_auto();
+    let record = f.moving_route();
+    waiting(&f);
+    assert!(f.auto().is_empty());
+    assert!(!f.hold(), "its Dash is still on its way");
+    f.credit_at(&record.own_address, 42, EXPECTED, true);
+    assert!(sent(&f.auto(), &record.id));
+    assert!(f.hold(), "sent");
+
+    let f = fixture(false);
+    f.accept_auto();
+    let record = f.moving_route();
+    waiting(&f);
+    let cancelled = f
+        .session
+        .route_cancel(f.wallet, &record.id, Step1Evidence::Seen);
+    f.engine.block_on(cancelled).unwrap();
+    assert!(f.hold(), "cancelled");
+
+    let f = fixture(true);
+    f.relock_and_unlock();
+    f.accept_auto();
+    f.moving_route();
+    waiting(&f);
+    f.session.vault().end_signing_window();
+    assert!(f.auto().is_empty());
+    assert!(f.hold(), "the user has to approve it again");
 }

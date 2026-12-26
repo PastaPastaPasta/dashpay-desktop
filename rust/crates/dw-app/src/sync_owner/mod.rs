@@ -33,6 +33,7 @@ use rules::{Act, Answer, Connection, Facts, Progress};
 use session::Session;
 
 type Doing<'a> = Pin<Box<dyn Future<Output = Result<(), AppError>> + Send + 'a>>;
+type Holding<'a> = Pin<Box<dyn Future<Output = Result<bool, AppError>> + Send + 'a>>;
 
 /// The sync of one open network.
 pub(crate) trait Chain: Send + Sync {
@@ -40,6 +41,13 @@ pub(crate) trait Chain: Send + Sync {
     fn see(&self) -> Option<Seen>;
     fn start(&self) -> Doing<'_>;
     fn stop(&self) -> Doing<'_>;
+    /// Stops it for the connection's cost, unless something is on its way that
+    /// this would cut: `false` then, looked at in one step with the stop. No
+    /// payment that needs the sync begins after this, until `held(false)`.
+    fn hold(&self) -> Holding<'_>;
+    /// Whether it is, or is about to be, off for the connection's cost: what a
+    /// payment is refused with.
+    fn held(&self, on: bool);
     fn reset(&self) -> Doing<'_>;
 }
 
@@ -603,6 +611,12 @@ impl SyncOwner {
                 self.look_at_the_answer(seen);
             }
             let act = self.next(number, seen.as_ref());
+            if let (Some(chain), Some(_)) = (&chain, &seen)
+                && !matches!(act, Some(Next::Again))
+            {
+                let shown = self.shown();
+                chain.held(shown.waits || shown.waits_later);
+            }
             let (chain, act) = match (chain, act) {
                 (_, Some(Next::Again)) => continue,
                 (Some(chain), Some(act)) => (chain, act),
@@ -619,6 +633,19 @@ impl SyncOwner {
                 }
                 Next::Start => chain.start().await,
                 Next::Stop => chain.stop().await,
+                Next::Hold { expected } => match chain.hold().await {
+                    Ok(stopped) if stopped != expected => {
+                        // It began since the look: say so.
+                        lock(&self.wanted).tried = None;
+                        continue;
+                    }
+                    Ok(true) => Ok(()),
+                    Ok(false) => {
+                        self.finish(number, None);
+                        return Some(BUSY_LOOK);
+                    }
+                    Err(e) => Err(e),
+                },
             };
             if let Err(e) = &result {
                 tracing::warn!(code = e.code_str(), "the sync did not follow");
@@ -646,15 +673,17 @@ impl SyncOwner {
             network: w.network.clone(),
             waits,
             paused: waits && w.started > w.answered,
-            waits_later: act == Some(Act::StopLater),
+            waits_later: act == Some(Act::HoldLater),
         };
         // A computer starts the sync once for each time it was asked to.
         let act = act.filter(|act| *act != Act::Start || self.phone || w.started < w.asked_at);
         let next = act.map(|act| match act {
-            Act::StopLater => Next::Later(BUSY_LOOK),
+            // Asked for all the same: nothing else begins meanwhile.
+            Act::HoldLater => Next::Hold { expected: false },
             _ => match (w.attempt(act, Instant::now()), act) {
                 (Some(pause), _) => Next::Later(pause),
                 (None, Act::Start) => Next::Start,
+                (None, Act::Hold) => Next::Hold { expected: true },
                 (None, _) => Next::Stop,
             },
         });
@@ -686,6 +715,10 @@ enum Next {
     Again,
     Start,
     Stop,
+    /// A stop for the connection's cost; whether it is `expected` to stop now.
+    Hold {
+        expected: bool,
+    },
     /// Look again after this long.
     Later(Duration),
 }

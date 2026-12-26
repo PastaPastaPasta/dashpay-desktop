@@ -55,7 +55,7 @@ export const home = {
     /** The download had begun, and Wi-Fi went away. */
     paused: "Download paused until Wi-Fi is back",
     /** Something on its way, such as a payment, ends first. */
-    later: "The sync will wait for Wi-Fi once your payment is done",
+    later: "The sync will wait for Wi-Fi once what is under way is done",
     now: "Download now",
   },
   /** The breakdown under the hero: each pool's name and what it is. */

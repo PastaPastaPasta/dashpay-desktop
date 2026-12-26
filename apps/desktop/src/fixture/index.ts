@@ -74,7 +74,7 @@ export interface FixtureOptions {
   servicesUnasked?: boolean;
   /** `giftCards=on`: the CTX gift cards already turned on for the scenario's network. */
   giftCards?: boolean;
-  /** `paymentSync=starting|checking|stopped|rescanning|rescanInterrupted|rescanFirst|unread`: payments that move Dash to
+  /** `paymentSync=starting|checking|stopped|rescanning|rescanInterrupted|rescanFirst|onHold|unread`: payments that move Dash to
    * the Dash wallet first are refused, or the question goes unanswered. */
   paymentSync?: PaymentSyncName | "unread";
   /** `offline=1`: SPV runs with no peers and has made no progress for a while (airplane mode). */
@@ -689,7 +689,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     servicesUnasked,
     giftCards: p.get("giftCards") === "on" || undefined,
     offline: p.get("offline") === "1" || undefined,
-    paymentSync: oneOf(p, "paymentSync", ["ready", "starting", "checking", "stopped", "rescanning", "rescanInterrupted", "rescanFirst", "unread"] as const),
+    paymentSync: oneOf(p, "paymentSync", ["ready", "starting", "checking", "stopped", "rescanning", "rescanInterrupted", "rescanFirst", "onHold", "unread"] as const),
     replacedVault: p.has("replacedVault") ? Math.max(0, Math.min(9, Math.trunc(Number(p.get("replacedVault"))) || 0)) || undefined : undefined,
   };
 

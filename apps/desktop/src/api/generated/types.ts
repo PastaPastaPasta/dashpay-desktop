@@ -3529,7 +3529,7 @@ export type PaymentSourceName = "core" | "shielded" | "platform";
 /**
  * Whether a payment that waits for Dash on its way can start now.
  */
-export type PaymentSyncName = "ready" | "starting" | "checking" | "stopped" | "rescanning" | "rescanInterrupted" | "rescanFirst";
+export type PaymentSyncName = "ready" | "starting" | "checking" | "stopped" | "rescanning" | "rescanInterrupted" | "rescanFirst" | "onHold";
 
 /**
  * The payment a `payment` purpose is for. The engine reads whom it pays and

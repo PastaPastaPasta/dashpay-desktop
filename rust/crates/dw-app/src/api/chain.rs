@@ -326,9 +326,11 @@ pub enum PaymentSyncName {
     RescanInterrupted,
     /// Coins a chain reorganization gave back are held until a rescan.
     RescanFirst,
+    /// A phone's sync waits for Wi-Fi, or is about to.
+    OnHold,
 }
 mirror_enum!(PaymentSync => PaymentSyncName {
-    Ready, Starting, Checking, Stopped, Rescanning, RescanInterrupted, RescanFirst,
+    Ready, Starting, Checking, Stopped, Rescanning, RescanInterrupted, RescanFirst, OnHold,
 });
 
 /// SPV as a command sees it. The engine's build has not finished: `starting`,

@@ -177,8 +177,10 @@ pub(crate) struct Facts {
 pub(crate) enum Act {
     Start,
     Stop,
-    /// A stop that waits until nothing is on its way.
-    StopLater,
+    /// A stop for the connection's cost.
+    Hold,
+    /// The same, once nothing is on its way.
+    HoldLater,
 }
 
 impl Facts {
@@ -211,15 +213,15 @@ impl Facts {
             || matches!(self.connection, Connection::Charged(looks) if looks >= CHARGED_LOOKS);
         match (sure, self.busy) {
             (false, _) => None,
-            (true, true) => Some(Act::StopLater),
-            (true, false) => Some(Act::Stop),
+            (true, true) => Some(Act::HoldLater),
+            (true, false) => Some(Act::Hold),
         }
     }
 
     /// What Home, Repair and a payment say: the sync is off, or about to be,
     /// and stays so until the connection is free. Not that there is an answer.
     pub(crate) fn waits(&self) -> bool {
-        let off = !self.on || self.act() == Some(Act::Stop);
+        let off = !self.on || matches!(self.act(), Some(Act::Stop | Act::Hold));
         self.asked == Some(true) && off && !self.resetting && self.held()
     }
 }
@@ -280,13 +282,13 @@ mod tests {
             ..ON
         };
         assert_eq!(after(CHARGED_LOOKS - 1).act(), None);
-        assert_eq!(after(CHARGED_LOOKS).act(), Some(Act::Stop));
+        assert_eq!(after(CHARGED_LOOKS).act(), Some(Act::Hold));
         // The user just asked for it.
         let answered = Facts {
             answered: true,
             ..after(1)
         };
-        assert_eq!(answered.act(), Some(Act::Stop));
+        assert_eq!(answered.act(), Some(Act::Hold));
         // "Download now" goes on without Wi-Fi.
         let now = Facts {
             answer: Some(Choice::Now),
@@ -303,13 +305,13 @@ mod tests {
             busy: true,
             ..ON
         };
-        assert_eq!(gone.act(), Some(Act::StopLater));
+        assert_eq!(gone.act(), Some(Act::HoldLater));
         assert!(!gone.waits(), "it still runs");
         let done = Facts {
             busy: false,
             ..gone
         };
-        assert_eq!(done.act(), Some(Act::Stop));
+        assert_eq!(done.act(), Some(Act::Hold));
     }
 
     #[test]

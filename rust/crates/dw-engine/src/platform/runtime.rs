@@ -396,6 +396,10 @@ pub(crate) struct PlatformRuntime {
     /// (`payment_sync::MoveSlot`).
     pub(crate) move_intents:
         std::sync::Mutex<std::collections::HashMap<WalletId, super::payment_sync::MoveIntent>>,
+    /// The payments that wait for Dash on its way (`payment_sync::Waiting`).
+    pub(crate) payment_waits: std::sync::Mutex<Vec<super::payment_sync::Wait>>,
+    /// The host keeps the sync off, or is about to (`NetworkSession::hold_sync`).
+    pub(crate) sync_on_hold: std::sync::atomic::AtomicBool,
     /// Each wallet's Shielded-funded registration create about to sign
     /// (`registration_shielded::CreateIntent`).
     pub(crate) registration_intents: std::sync::Mutex<
@@ -826,6 +830,8 @@ impl PlatformRuntime {
             invoice_intents: std::sync::Mutex::default(),
             purchase_intents: std::sync::Mutex::default(),
             move_intents: std::sync::Mutex::default(),
+            payment_waits: std::sync::Mutex::default(),
+            sync_on_hold: std::sync::atomic::AtomicBool::default(),
             shielded_dispatching: std::sync::Mutex::default(),
             registration_intents: std::sync::Mutex::default(),
             #[cfg(test)]

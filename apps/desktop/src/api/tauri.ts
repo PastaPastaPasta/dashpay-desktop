@@ -388,6 +388,7 @@ export class IpcBackend implements Backend {
   bip70Draft = cmd.bip70Draft;
   bip70Broadcast = cmd.bip70Broadcast;
   draftAbandon = cmd.draftAbandon;
+  draftWaits = cmd.draftWaits;
   maxSpendable = cmd.maxSpendable;
   feePolicy = () => cmd.feePolicy();
   utxos = cmd.utxos;

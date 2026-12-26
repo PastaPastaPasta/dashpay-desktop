@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use dw_engine::platform::LeaseView;
 use dw_engine::{NetworkSession, SpvState};
 
-use super::{Chain, Doing, Seen};
+use super::{Chain, Doing, Holding, Seen};
 
 /// A block's share of what a scan downloads, as the page counts it before it
 /// asks (`BYTES_PER_BLOCK`, onboarding/birthHeight.ts).
@@ -24,7 +24,7 @@ impl Session {
     /// flows: one that waits for the user has nothing on its way, and one whose
     /// lease a lock has ended still does until its call returns. A read that
     /// fails says that something may be.
-    fn busy(&self) -> bool {
+    fn calls(&self) -> bool {
         let calls = |leases: Vec<LeaseView>| {
             (leases.iter()).any(|lease| lease.call_running || lease.in_flight > 0)
         };
@@ -42,7 +42,7 @@ impl Chain for Session {
         Some(Seen {
             network: self.session.network().dir_name(),
             on,
-            busy: self.busy(),
+            busy: self.calls() || self.session.payment_is_waiting(),
             wallets: wallets.map(|w| w.iter().map(|w| w.wallet_id.to_string()).collect()),
             scanned: blocks == Some(0),
             left: blocks.map(|blocks| u64::from(blocks) * BYTES_PER_BLOCK),
@@ -55,6 +55,22 @@ impl Chain for Session {
 
     fn stop(&self) -> Doing<'_> {
         Box::pin(async { Ok(self.session.stop_spv().await?) })
+    }
+
+    fn hold(&self) -> Holding<'_> {
+        let busy = Self {
+            session: Arc::clone(&self.session),
+            broadcasts: Arc::clone(&self.broadcasts),
+        };
+        Box::pin(async move { Ok(self.session.hold_sync(move || busy.calls()).await?) })
+    }
+
+    fn held(&self, on: bool) {
+        if on {
+            self.session.keep_sync_on_hold();
+        } else {
+            self.session.let_sync_go_on();
+        }
     }
 
     fn reset(&self) -> Doing<'_> {

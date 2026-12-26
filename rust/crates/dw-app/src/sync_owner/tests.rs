@@ -14,6 +14,10 @@ struct Fake {
     kept: AtomicU32,
     /// A stop waits until this has a permit.
     stops: tokio::sync::Semaphore,
+    /// Payments let in between a look and the hold after it.
+    late: AtomicU32,
+    /// What a payment is told ([`Chain::held`]).
+    held: std::sync::atomic::AtomicBool,
 }
 
 impl Fake {
@@ -65,6 +69,22 @@ impl Chain for Fake {
         })
     }
 
+    fn hold(&self) -> Holding<'_> {
+        Box::pin(async {
+            if spend(&self.late) {
+                Fake::see(self, |s| s.busy = true);
+            }
+            if lock(&self.seen).as_ref().is_some_and(|s| s.busy) {
+                return Ok(false);
+            }
+            self.stop().await.map(|()| true)
+        })
+    }
+
+    fn held(&self, on: bool) {
+        self.held.store(on, SeqCst);
+    }
+
     fn reset(&self) -> Doing<'_> {
         Box::pin(async {
             lock(&self.calls).push("reset");
@@ -102,6 +122,8 @@ fn fake(network: &str, wallets: &[&str]) -> Arc<Fake> {
         dies: AtomicU32::new(0),
         kept: AtomicU32::new(0),
         stops: tokio::sync::Semaphore::new(1),
+        late: AtomicU32::new(0),
+        held: Default::default(),
     })
 }
 
@@ -263,6 +285,52 @@ async fn a_stop_waits_for_what_is_on_its_way() {
     tokio::time::sleep(BUSY_LOOK).await;
     assert_eq!(chain.calls(), ["stop"]);
     assert!(rig.owner.shown().waits && !rig.owner.shown().waits_later);
+}
+
+/// The look finds nothing on its way, and a payment begins before the sync is
+/// stopped: it runs on, Home says that it waits later, and stops after it.
+#[tokio::test(start_paused = true)]
+async fn a_payment_let_in_right_before_the_stop_is_waited_for() {
+    let (rig, chain) = syncing(false).await;
+    chain.late.store(1, SeqCst);
+    rig.owner.answer(NET, Choice::Wait, None).unwrap();
+    rig.rest().await;
+    assert!(chain.calls().is_empty() && chain.on());
+    assert!(rig.owner.shown().waits_later && !rig.owner.shown().waits);
+    assert!(chain.held.load(SeqCst), "no other payment begins");
+    Fake::see(&chain, |s| s.busy = false);
+    tokio::time::sleep(BUSY_LOOK).await;
+    assert_eq!(chain.calls(), ["stop"]);
+    assert!(rig.owner.shown().waits && chain.held.load(SeqCst));
+}
+
+/// A payment is refused for the connection's cost only as long as the sync
+/// waits for that, or is about to.
+#[tokio::test(start_paused = true)]
+async fn payments_begin_again_once_the_sync_no_longer_waits() {
+    let (rig, chain) = syncing(false).await;
+    assert!(!chain.held.load(SeqCst));
+    Fake::see(&chain, |s| s.busy = true);
+    rig.owner.answer(NET, Choice::Wait, None).unwrap();
+    rig.rest().await;
+    assert!(chain.held.load(SeqCst));
+    rig.owner.answer(NET, Choice::Now, None).unwrap();
+    rig.rest().await;
+    assert!(chain.on() && !chain.held.load(SeqCst), "taken back");
+    assert!(chain.calls().is_empty());
+    Fake::see(&chain, |s| s.busy = false);
+    rig.owner.answer(NET, Choice::Wait, None).unwrap();
+    rig.rest().await;
+    assert_eq!(chain.calls(), ["stop"]);
+    assert!(chain.held.load(SeqCst));
+    rig.owner.looked(true, true);
+    rig.rest().await;
+    assert_eq!(chain.calls(), ["start"]);
+    assert!(!chain.held.load(SeqCst));
+    rig.owner.stop();
+    rig.rest().await;
+    assert_eq!(chain.calls(), ["stop"]);
+    assert!(!chain.held.load(SeqCst), "the user's own stop is no wait");
 }
 
 #[tokio::test(start_paused = true)]

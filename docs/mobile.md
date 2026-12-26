@@ -839,6 +839,15 @@ unasked, as the next one may charge.
   a row, 15 s, or at once when the app comes back to the front; never during a
   broadcast, a username's registration, a top-up or a Shielded call. "Download now"
   on Home goes on without Wi-Fi until that download is through.
+- **A payment that waits for Dash on its way** (from the Shielded or the Platform
+  balance; also one that counts on Dash moved earlier) holds that stop back, on
+  mobile data, until it is sent or given up, for ten minutes at most, asleep or not.
+  A lock and a page load end the hold. One payment does, never a chain: while the
+  stop waits, the next one is refused before anything moves ("Syncing waits for
+  Wi-Fi"), and Home says that the sync will wait. The user's own moves hold nothing.
+  The engine looks and stops in one step (`NetworkSession::hold_sync`; the page and
+  Send's two steps say `payment_waits`), so no payment slips in between. A stop the
+  user asks for (Repair, quitting) waits for no payment.
 - **Before there is a wallet** the sync runs only on a free connection: the chain
   is hundreds of megabytes, and nobody was asked.
 - **The page** reads `sync_wait` again on `ShellEvent::SyncWait`. "Waits" means that

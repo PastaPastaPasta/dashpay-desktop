@@ -351,6 +351,9 @@ export interface Backend {
   bip70Broadcast(requestId: string, draft: number, prepared: number): Promise<Bip70Payment>;
   draftBroadcast(draft: number, prepared: number): Promise<BroadcastOutcome>;
   draftAbandon(draft: number, prepared: number): Promise<null>;
+  /** The draft's payment waits for Dash on its way to the Dash wallet: no wait for Wi-Fi stops the sync until it is
+   * sent, can't be, or its draft is closed. `waits` false: it is not going to be sent. */
+  draftWaits(draft: number, waits: boolean): Promise<null>;
   maxSpendable(walletId: string, source: CoinSource, fee: FeeMode): Promise<number>;
   feePolicy(): Promise<FeePolicy>;
   utxos(walletId: string, filter: UtxoFilter): Promise<Utxo[]>;

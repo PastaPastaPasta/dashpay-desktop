@@ -2115,6 +2115,17 @@ export function draftBroadcast(draft: number, prepared: number): Promise<Broadca
 }
 
 /**
+ * The draft's payment waits for Dash on its way to the Dash wallet, from
+ * before that Dash is moved: no wait for Wi-Fi stops the sync until the
+ * payment is sent, can't be prepared, or the draft is closed, for ten
+ * minutes at most. `platform.sync_not_ready` where its Dash could not be
+ * moved now. `waits` false: it is not going to be sent.
+ */
+export function draftWaits(draft: number, waits: boolean): Promise<null> {
+  return invoke<null>("draft_waits", { draft, waits });
+}
+
+/**
  * Discards a prepared transaction and releases its reserved inputs;
  * idempotent, and refused once it was handed to the network. The
  * prepared handle is dropped, the draft stays open and editable (use
@@ -6015,6 +6026,7 @@ export type CommandArgs = {
   draft_estimate: { draft: number };
   draft_prepare: { draft: number; grantId: string };
   draft_broadcast: { draft: number; prepared: number };
+  draft_waits: { draft: number; waits: boolean };
   draft_abandon: { draft: number; prepared: number };
   prepared_summary: { prepared: number };
   draft_create_unsigned: { draft: number };
@@ -6670,6 +6682,7 @@ export type CommandResults = {
   draft_estimate: TxEstimate;
   draft_prepare: PreparedTxHandle;
   draft_broadcast: BroadcastOutcome;
+  draft_waits: null;
   draft_abandon: null;
   prepared_summary: PreparedTxSummary;
   draft_create_unsigned: string;
@@ -7327,6 +7340,7 @@ export const COMMANDS: Record<CommandName, string> = {
   draft_estimate: "send",
   draft_prepare: "send",
   draft_broadcast: "send",
+  draft_waits: "send",
   draft_abandon: "send",
   prepared_summary: "send",
   draft_create_unsigned: "send",
@@ -8263,6 +8277,7 @@ export const LOCKED_COMMANDS: readonly CommandName[] = [
   "dispatch_status",
   "end_flow",
   "revoke_grant",
+  "draft_waits",
   "draft_abandon",
   "close_draft",
   "trezor_cancel",
