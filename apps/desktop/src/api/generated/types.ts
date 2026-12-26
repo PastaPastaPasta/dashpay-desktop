@@ -2285,12 +2285,12 @@ transition: string,
  */
 credits: string, };
 
+export type HeldTransaction = { walletId: string, txid: string, };
+
 /**
  * The engine's `HistoryFilter`. Every field but `categories` and `text`
  * may be left out: no restriction.
  */
-export type HeldTransaction = { walletId: string, txid: string, };
-
 export type HistoryFilterRequest = {
 /**
  * Record types to show; empty: all.

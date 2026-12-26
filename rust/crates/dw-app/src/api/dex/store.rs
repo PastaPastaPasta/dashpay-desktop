@@ -29,9 +29,15 @@ fn not_saved(e: AppError) -> AppError {
 
 #[cfg(test)]
 #[test]
-fn non_vault_lock_errors_are_logged() {
+fn only_non_vault_lock_errors_are_logged() {
     use crate::error::{CreditsCode, NameCode, SignerCode};
     use crate::log_line::tests::kept;
+
+    for code in [VaultCode::Locked, VaultCode::MixingOnly] {
+        let error = AppError::new(code, "expected lock");
+        let lines = kept(|| assert_eq!(not_saved(error), storage_error()));
+        assert!(lines.is_empty(), "{lines:?}");
+    }
 
     let codes: [ErrorCode; 3] = [
         NameCode::Locked.into(),

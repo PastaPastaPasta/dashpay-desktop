@@ -708,7 +708,7 @@ describe("event bridge", () => {
     resetReceived();
   });
 
-  it("pulls native payments only after unlock and follows a readiness hint during a pull", async () => {
+  it("pulls native payments after unlock, skips removed wallets, and follows a readiness hint during a pull", async () => {
     resetReceived();
     const client = new QueryClient();
     seedLockStatus(client, LOCK, lockGeneration());
@@ -734,9 +734,11 @@ describe("event bridge", () => {
       emit({ kind: "heldTransactionsReady", network: "mainnet" });
       emit({ kind: "heldTransactionsReady", network: "testnet" });
       expect(takeHeldTransactions).toHaveBeenCalledTimes(1);
-      finish([{ walletId: "w", txid: "first" }]);
+      emit({ kind: "walletRemoved", network: "testnet", walletId: "removed" });
+      finish([{ walletId: "w", txid: "first" }, { walletId: "removed", txid: "discard" }]);
       await vi.waitFor(() => expect(receivedNow().map((payment) => payment.txid)).toEqual(["next", "first"]));
       expect(takeHeldTransactions).toHaveBeenCalledTimes(2);
+      expect(txNotices.mock.calls).toEqual([["w", ["first"]], ["w", ["next"]]]);
       expect(toast).not.toHaveBeenCalled();
     } finally {
       stopToasts();
