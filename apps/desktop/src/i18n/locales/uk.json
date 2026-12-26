@@ -6797,6 +6797,7 @@
   "settings.tabs.wallets": "Гаманці",
   "settings.updates.auto": "Перевіряти оновлення автоматично",
   "settings.updates.autoHint": "Щодня перевіряє GitHub.",
+  "settings.updates.autoHintCandidates": "Кожні 6 годин перевіряє GitHub.",
   "settings.updates.busy.mixing": "Триває змішування CoinJoin. Спершу зупиніть його, а потім спробуйте ще раз.",
   "settings.updates.busy.payment": "Платіж відправляється. Спробуйте ще раз, коли його буде відправлено.",
   "settings.updates.busy.platform": "Дія DashPay ще триває. Спробуйте ще раз, коли вона завершиться.",

@@ -6797,6 +6797,7 @@
   "settings.tabs.wallets": "Кошельки",
   "settings.updates.auto": "Проверять обновления автоматически",
   "settings.updates.autoHint": "Раз в день проверяет GitHub.",
+  "settings.updates.autoHintCandidates": "Раз в 6 часов проверяет GitHub.",
   "settings.updates.busy.mixing": "Идёт перемешивание CoinJoin. Сначала остановите его и повторите попытку.",
   "settings.updates.busy.payment": "Отправляется платёж. Повторите попытку, когда он уйдёт.",
   "settings.updates.busy.platform": "Действие DashPay ещё выполняется. Повторите попытку, когда оно завершится.",

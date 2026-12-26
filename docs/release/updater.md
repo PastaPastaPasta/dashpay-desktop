@@ -23,7 +23,9 @@ these allow it:
    macOS app in a writable folder update themselves.
 3. **The user.** Settings ▸ About ▸ Updates has "Check for updates automatically", off by default, and a "Check for
    updates" button. Nothing is fetched until the user turns the setting on (which checks once then) or presses the
-   button. On a release candidate it also has "Get release candidates", off by default.
+   button. On a release candidate it also has "Get release candidates", off by default. While the app runs, the
+   automatic check comes a minute after launch, then once a day, or every 6 hours with "Get release candidates" on. The
+   time counts from the last check, whoever asked for it.
 
 When a check finds a new version, **Update available** appears above Settings in the sidebar. It opens the
 Updates card without starting the download. After installation the shortcut changes to **Restart to update**

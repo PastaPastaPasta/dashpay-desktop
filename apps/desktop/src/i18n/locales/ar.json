@@ -6797,6 +6797,7 @@
   "settings.tabs.wallets": "المحافظ",
   "settings.updates.auto": "التحقق من التحديثات تلقائيًا",
   "settings.updates.autoHint": "يتحقق من GitHub يوميًا.",
+  "settings.updates.autoHintCandidates": "يتحقق من GitHub كل 6 ساعات.",
   "settings.updates.busy.mixing": "CoinJoin يخلط الآن. أوقف الخلط أولًا، ثم أعد المحاولة.",
   "settings.updates.busy.payment": "يجري إرسال دفعة. أعد المحاولة بعد إرسالها.",
   "settings.updates.busy.platform": "لا يزال إجراء في DashPay قيد التنفيذ. أعد المحاولة بعد انتهائه.",

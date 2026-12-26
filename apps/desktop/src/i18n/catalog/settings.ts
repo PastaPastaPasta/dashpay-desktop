@@ -92,6 +92,8 @@ export const settings = {
     auto: "Check for updates automatically",
     /** The one outside contact the update check makes: named, as rates and Explore name theirs. */
     autoHint: "Checks GitHub daily.",
+    /** In place of "Checks GitHub daily." while "Get release candidates" is on. */
+    autoHintCandidates: "Checks GitHub every 6 hours.",
     candidates: "Get release candidates",
     check: "Check for updates",
     checking: "Checking for updates…",

@@ -6797,6 +6797,7 @@
   "settings.tabs.wallets": "Cüzdanlar",
   "settings.updates.auto": "Güncellemeleri otomatik denetle",
   "settings.updates.autoHint": "GitHub’ı günde bir denetler.",
+  "settings.updates.autoHintCandidates": "GitHub’ı 6 saatte bir denetler.",
   "settings.updates.busy.mixing": "CoinJoin karıştırması sürüyor. Önce karıştırmayı durdurup tekrar deneyin.",
   "settings.updates.busy.payment": "Bir ödeme gönderiliyor. Gönderildikten sonra tekrar deneyin.",
   "settings.updates.busy.platform": "Bir DashPay işlemi hâlâ sürüyor. Bitince tekrar deneyin.",

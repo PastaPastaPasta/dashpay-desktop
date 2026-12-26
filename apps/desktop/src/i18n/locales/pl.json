@@ -6797,6 +6797,7 @@
   "settings.tabs.wallets": "Portfele",
   "settings.updates.auto": "Sprawdzaj aktualizacje automatycznie",
   "settings.updates.autoHint": "Sprawdza GitHub raz dziennie.",
+  "settings.updates.autoHintCandidates": "Sprawdza GitHub co 6 godzin.",
   "settings.updates.busy.mixing": "CoinJoin miksuje. Najpierw zatrzymaj miksowanie, a potem spróbuj ponownie.",
   "settings.updates.busy.payment": "Trwa wysyłanie płatności. Spróbuj ponownie po jej wysłaniu.",
   "settings.updates.busy.platform": "Działanie DashPay jeszcze trwa. Spróbuj ponownie po jego zakończeniu.",

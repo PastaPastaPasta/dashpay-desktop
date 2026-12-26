@@ -6797,6 +6797,7 @@
   "settings.tabs.wallets": "ウォレット",
   "settings.updates.auto": "アップデートを自動で確認",
   "settings.updates.autoHint": "GitHubを毎日確認します。",
+  "settings.updates.autoHintCandidates": "GitHubを6時間ごとに確認します。",
   "settings.updates.busy.mixing": "CoinJoinがミキシング中です。先にミキシングを停止してから、もう一度お試しください。",
   "settings.updates.busy.payment": "支払いを送金中です。送金が終わってから、もう一度お試しください。",
   "settings.updates.busy.platform": "DashPayの操作がまだ実行中です。完了してから、もう一度お試しください。",

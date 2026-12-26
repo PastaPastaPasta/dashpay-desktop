@@ -56,6 +56,11 @@ const openSync = async (page: Page) => (await page.getByTestId("status-sync").cl
 const STATES: Record<string, State> = {
   ...SWEPT,
   ...JOIN_STATES,
+  "settings-about-candidates": {
+    scenario: "funded",
+    extra: "&updates=available&updateCandidate=1.2.3-rc.2&updateTrack=candidate",
+    go: async (page) => (await navigate(page, "settings"), await page.getByTestId("settings-tabs-about").click(), await page.getByTestId("settings-updates-candidates").waitFor()),
+  },
   "swap-form": { scenario: "funded", extra: "&network=mainnet", go: async (page) => (await navigate(page, "swap"), await page.getByTestId("dex-start-buy").click(), await page.getByText("Enter an amount to get a quote.").first().waitFor()) },
   "sync-scan": { scenario: "sync-long-scan", go: (page) => page.getByTestId("status-sync-trigger").locator("progress").waitFor() },
   "sync-checking": { scenario: "sync-checking-blocks", go: (page) => page.getByTestId("hero-sync-line").waitFor() },
