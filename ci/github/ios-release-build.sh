@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # release.yml (ios): the unsigned iOS app for testers, staged as OUT_DIR/dashpay-mobile-<version>-ios-arm64.ipa, and its
-# path echoed. Testers re-sign it with their own Apple ID (docs/release/MOBILE-CANDIDATES.md).
+# path echoed. TestFlight's manual-signing workflow can instead request a signed archive by setting
+# IOS_SIGNED_ARCHIVE=1 and providing IOS_ARCHIVE_PATH, IOS_TEAM_ID and IOS_PROFILE_UUID.
 #
 #   ci/github/ios-release-build.sh OUT_DIR VERSION
 #
-# An `xcodebuild archive` of gen/apple for iphoneos (arm64) in the release configuration, with code signing off. The
+# An `xcodebuild archive` of gen/apple for iphoneos (arm64) in the release configuration. The default has code signing
+# off. IOS_SIGNED_ARCHIVE=1 enables manual App Store signing for the archive and leaves the .xcarchive in place. The
 # project's "Build Rust Code" phase (apps/desktop/scripts/ios-tauri.sh, with no Tauri CLI running) builds the renderer
 # and dw-app for aarch64-apple-ios itself. The app's Info.plist then gets CFBundleShortVersionString X.Y.Z and
 # CFBundleVersion from ci/github/mobile-version.sh (the committed plist says 1.0.0 for both), and the .app is zipped
@@ -14,7 +16,7 @@
 # a revision listed in SWIFT_PINS (ci/github/ios-swift-seed.sh), or the build fails before anything is staged.
 # Needs macOS with Xcode (DEVELOPER_DIR or xcode-select), rustup with rust/rust-toolchain.toml's toolchain and the
 # aarch64-apple-ios target, node and pnpm with apps/desktop's packages installed, and the pinned-sources protoc.
-# Signing for TestFlight or the App Store is not here: see "Signed iOS builds (later)" in MOBILE-CANDIDATES.md.
+# The TestFlight workflow supplies the temporary keychain, profile and signing settings for signed archives.
 set -euo pipefail
 
 out=${1:?usage: $0 OUT_DIR VERSION}
@@ -48,10 +50,22 @@ source "$here/ios-swift-seed.sh"
 # (workspace-state.json / checkout HEAD or build-written Package.resolved), never untouched seeds alone.
 touch "$work/marker"
 
-DW_BUILD_VERSION=$version xcodebuild -project "$apple/dw-app.xcodeproj" -scheme dw-app_iOS -configuration release \
-  -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$work/dd" -archivePath "$work/DashPay.xcarchive" \
-  archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= DEVELOPMENT_TEAM= \
-  DW_BUILD_VERSION="$version" >&2
+archive_path=${IOS_ARCHIVE_PATH:-$work/DashPay.xcarchive}
+if [[ ${IOS_SIGNED_ARCHIVE:-0} == 1 ]]; then
+  : "${IOS_TEAM_ID:?IOS_TEAM_ID is required for a signed archive}"
+  : "${IOS_PROFILE_UUID:?IOS_PROFILE_UUID is required for a signed archive}"
+  DW_BUILD_VERSION=$version xcodebuild -project "$apple/dw-app.xcodeproj" -scheme dw-app_iOS -configuration release \
+    -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$work/dd" -archivePath "$archive_path" \
+    archive CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY='Apple Distribution' \
+    DEVELOPMENT_TEAM="$IOS_TEAM_ID" CODE_SIGN_STYLE=Manual PROVISIONING_PROFILE_SPECIFIER="$IOS_PROFILE_UUID" \
+    MARKETING_VERSION="$short" CURRENT_PROJECT_VERSION="$code" \
+    DW_BUILD_VERSION="$version" >&2
+else
+  DW_BUILD_VERSION=$version xcodebuild -project "$apple/dw-app.xcodeproj" -scheme dw-app_iOS -configuration release \
+    -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$work/dd" -archivePath "$archive_path" \
+    archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= DEVELOPMENT_TEAM= \
+    DW_BUILD_VERSION="$version" >&2
+fi
 
 # Post-build verification: verify all seeded lockfiles AND build-time SwiftPM resolution evidence
 # (workspace-state.json and build-written/rewritten Package.resolved).
@@ -65,10 +79,21 @@ python3 -I "$here/ios-swift-pins.py" verify \
   --search-root "${RUNNER_TEMP:-$work}" \
   --search-root "$HOME" >&2
 
-app=$work/DashPay.xcarchive/Products/Applications/DashPay.app
+app=$archive_path/Products/Applications/DashPay.app
 [[ -d "$app" ]] || { echo "::error::ios-release-build: no $app" >&2; exit 1; }
-plutil -replace CFBundleShortVersionString -string "$short" "$app/Info.plist"
-plutil -replace CFBundleVersion -string "$code" "$app/Info.plist"
+if [[ ${IOS_SIGNED_ARCHIVE:-0} == 1 ]]; then
+  [[ "$(plutil -extract CFBundleShortVersionString raw -o - "$app/Info.plist")" == "$short" ]] || {
+    echo "::error::ios-release-build: signed archive has the wrong short version" >&2
+    exit 1
+  }
+  [[ "$(plutil -extract CFBundleVersion raw -o - "$app/Info.plist")" == "$code" ]] || {
+    echo "::error::ios-release-build: signed archive has the wrong build number" >&2
+    exit 1
+  }
+else
+  plutil -replace CFBundleShortVersionString -string "$short" "$app/Info.plist"
+  plutil -replace CFBundleVersion -string "$code" "$app/Info.plist"
+fi
 exe=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
 id=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
 [[ "$id" == org.dash.wallet.mobile ]] || { echo "::error::ios-release-build: bundle id $id, not org.dash.wallet.mobile" >&2; exit 1; }
@@ -77,10 +102,17 @@ min=$(plutil -extract MinimumOSVersion raw "$app/Info.plist")
 archs=$(lipo -archs "$app/$exe")
 [[ "$archs" == arm64 ]] || { echo "::error::ios-release-build: $exe is for '$archs', not arm64 alone" >&2; exit 1; }
 grep -aqF "$version" "$app/$exe" || { echo "::error::ios-release-build: $exe does not carry version $version" >&2; exit 1; }
-# Unsigned: no bundle signature and no signing identity. The linker's own ad-hoc signature of the arm64 executable
-# ("adhoc,linker-signed") is not one, and a re-signing tool replaces it.
 sig=$(codesign -dv "$app" 2>&1 || true)
 echo "ios-release-build: codesign -dv: ${sig//$'\n'/; }" >&2
+if [[ ${IOS_SIGNED_ARCHIVE:-0} == 1 ]]; then
+  grep -q '^Authority=Apple Distribution:' <<<"$sig" || {
+    echo "::error::ios-release-build: signed archive has no Apple Distribution authority" >&2
+    exit 1
+  }
+  echo "ios-release-build: $id $short ($code), $exe for $archs, signed archive $archive_path" >&2
+  echo "$archive_path"
+  exit 0
+fi
 if [[ -e "$app/_CodeSignature" ]] || grep -q '^Authority=' <<<"$sig"; then
   echo "::error::ios-release-build: the app is signed" >&2
   exit 1

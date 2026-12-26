@@ -189,20 +189,38 @@ attempt is left, enter the right PIN once: the wallet then asks for the passphra
 attempt is reached it can't be told apart from a destroyed PIN wallet, and later builds do not repair it: restore it
 with its recovery phrase.
 
-## Signed iOS builds (later: TestFlight)
+## Signed iOS builds (TestFlight)
 
-Not implemented, and off by default. The path, when the owner has an App Store Connect app record, an Apple
-Distribution certificate and a provisioning profile for `org.dash.wallet.mobile`:
+`.github/workflows/ios-testflight.yml` is a manual-only workflow. Its `dry_run` input defaults to `true`, and a dry
+run builds the Tauri archive, signs it with manual App Store signing, exports an IPA, runs all signing gates and does a
+read-only App Store Connect preflight. It never uploads. An upload run is an explicit dispatch with `dry_run` off.
 
-1. `ios` keeps building the unsigned archive with no secret, and also uploads the `.xcarchive`.
-2. A new `ios-sign` job, in `release-signing` and gated on a new decide output (for example `sign_ios`, from a
-   repository variable `DW_RC_IOS_TESTFLIGHT=1`), builds nothing. It imports the distribution certificate and profile
-   (as `ci/release/ci-signing-keys.sh apple` does for the Developer ID), runs `xcodebuild -exportArchive` with an
-   `app-store-connect` export method, and uploads to TestFlight with the App Store Connect API key the notarization
-   already uses.
-3. The release keeps its unsigned IPA. TestFlight testers install from TestFlight.
+The workflow keeps the existing bundle id `org.dash.wallet.mobile`, uses team `44RJ69WHFF`, and expects the Apple
+organization name `The Dash Foundation, Inc.`. It installs the certificate and profile into a temporary keychain,
+restores the user's keychain settings, and deletes all signing material in an `always` cleanup step. The certificate,
+profile, archive and IPA gates check the team, organization, bundle id, version, build number, App Store profile type,
+expiry, embedded profile and `Apple Distribution` authority. An optional `SIGNING_NAME_DENYLIST` secret is screened
+before any signing metadata reaches the run summary.
 
-Until then, nothing in `release.yml` reads an iOS signing secret.
+The `Info.plist` declares `ITSAppUsesNonExemptEncryption = NO`. This is the standard-algorithm, no-documentation path
+and avoids the first-upload Missing Compliance failure. If App Store Connect still requests a declaration, the post-upload
+step prints the exact owner action and does not create or attach a declaration automatically because the French-store
+answer belongs to the Apple Admin.
+
+The `testflight` environment needs these secrets, all kept in GitHub and never committed:
+
+| Secret | Value |
+| --- | --- |
+| `APP_STORE_CONNECT_API_KEY_ID` | App Store Connect API key id |
+| `APP_STORE_CONNECT_API_ISSUER_ID` | App Store Connect issuer id |
+| `APP_STORE_CONNECT_API_PRIVATE_KEY_BASE64` | base64 of the API `.p8` private key |
+| `APPLE_DISTRIBUTION_CERTIFICATE_BASE64` | base64 of the Apple Distribution `.p12` |
+| `APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD` | password for that `.p12` |
+| `IOS_APPSTORE_PROFILE_BASE64` | base64 of the App Store provisioning profile for `org.dash.wallet.mobile` |
+| `SIGNING_NAME_DENYLIST` | optional comma-separated names that must never appear in signing metadata |
+
+The workflow creates the App Store Connect internal group `DashPay Desktop Internal` when it does not exist and places a
+valid processed build there. The existing unsigned release IPA remains available for sideloading and is unaffected.
 
 ## Cost
 
