@@ -101,8 +101,10 @@ jobs:
             $chain.ChainPolicy.RevocationMode = [System.Security.Cryptography.X509Certificates.X509RevocationMode]::NoCheck
             $chain.Build($signature.SignerCertificate) | Out-Null
             $chainFlags = $chain.ChainStatus | ForEach-Object { $_.Status.ToString() }
+            $allowedChainFlags = @('UntrustedRoot', 'PartialChain')
             if ($signature.SignerCertificate.NotAfter -lt (Get-Date) -or
-                ($chainFlags -notcontains 'UntrustedRoot' -and $chainFlags -notcontains 'PartialChain')) {
+                $chainFlags.Count -eq 0 -or
+                ($chainFlags | Where-Object { $_ -notin $allowedChainFlags }).Count -gt 0) {
               throw "Artifact Signing returned an untrusted certificate with an unexpected chain: $($signature.StatusMessage) [$($chainFlags -join ', ')]"
             }
           } elseif ($signature.Status -ne 'Valid') {

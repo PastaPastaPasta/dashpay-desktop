@@ -157,13 +157,13 @@ azure_way() {
   check "a completed Azure signing run goes on to publication" \
     'says 10 "waiting for the publication" && [[ $(last release-publish-signed.yml .inputs.sign_run_id) == $(last release-sign-stable.yml .id) ]]'
   fresh; ship --commit "$new"; build; ended ci.yml success; ended nightly.yml success
-  set_state '.runs["release-sign-stable.yml"] += [{id: 60, event: "workflow_dispatch", head_branch: "main", head_sha: "x", status: "queued", conclusion: "", run_attempt: 1, created_at: "2026-01-04T00:00:00Z", display_title: "Sign v1.0.1 at '"$new"' for a pre-release, build 50, Windows signature Azure Artifact Signing", jobs: []}]'
+  set_state '(.runs["ci.yml"] | last).status = "in_progress" | (.runs["ci.yml"] | last).conclusion = ""'
   cat > "$FAKE/meanwhile" <<'SH'
-jq '(.runs["release-sign-stable.yml"] | last).status = "waiting"' "$FAKE/state.json" > "$FAKE/s" && mv "$FAKE/s" "$FAKE/state.json"
+jq '(.runs["ci.yml"] | last).status = "completed" | (.runs["ci.yml"] | last).conclusion = "success"' "$FAKE/state.json" > "$FAKE/s" && mv "$FAKE/s" "$FAKE/state.json"
 SH
-  MEANWHILE_CALL=1 DW_POLL_SECONDS=0 ship --azure --wait
+  MEANWHILE_CALL=8 DW_POLL_SECONDS=0 ship --azure --wait
   check "--azure survives --wait's next call" \
-    'says 11 "waits for the approval" && [[ $(last release-sign-stable.yml .display_title) == *"Windows signature Azure Artifact Signing"* ]]'
+    'says 11 "approval of the second account" && [[ $(last release-sign-stable.yml .inputs.windows_sig_ref) == "" ]]'
 }
 
 # --- what goes wrong

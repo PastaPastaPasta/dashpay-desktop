@@ -97,11 +97,11 @@ What it does, step by step, for when one has to be done by hand:
 1. **Choose a commit** of `main` with final notes (`docs/release/X.Y.Z-notes.md`), and **tag** it `vX.Y.Z` with a signed,
    annotated tag. `release.yml` builds. Meanwhile run what the commit still lacks:
    `gh workflow run ci.yml --ref vX.Y.Z`, and the same for `nightly.yml`.
-2. **Sign Windows** with Azure by leaving `windows_sig_ref` empty. The approved job signs the attested installer, extracts
-   the detached signature, verifies its publisher and timestamp, and carries it into the staging job. Until the Azure
-   enrollment pin is on `main`, use `ci/release/windows-signature.sh "$TAG" --run-id "$RUN" --repo "$R"` on the machine
-   with the YubiKey only after a reviewed pull request changes the tag's signer pin back to `windows_leaf_sha256`.
-   The pin change must land in a new version's tag before passing its detached-sigs commit as `windows_sig_ref`.
+2. **Sign Windows**. Before Azure enrollment, the existing `windows_leaf_sha256` pin remains active. Use
+   `ci/release/windows-signature.sh "$TAG" --run-id "$RUN" --repo "$R"` on the machine with the YubiKey and pass its
+   detached-sigs commit. After the Azure signer pin is on `main`, leave `windows_sig_ref` empty. If Azure is unavailable,
+   a reviewed pull request must change the pin back to `windows_leaf_sha256`, and that change must land in a new version's
+   tag before using the YubiKey fallback.
 3. **Sign the release.** The approver's list is above.
 
    ```sh
