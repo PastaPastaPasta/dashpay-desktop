@@ -3675,10 +3675,11 @@ assert re.search(r"(?m)^on:\n  workflow_dispatch:\n", text) and "workflow_call" 
 assert re.findall(r"(?m)^    environment:\s*(\S+)", text) == ["stable-signing"] and "environment: stable-signing" in sign
 for job in (gate, stage):
     assert "secrets." not in job, "only the sign job may see the stable key"
-for job in (gate, sign):
+for job in (gate,):
     assert "refs/heads/main" in job, "gate and sign must refuse any ref but main"
     assert ": write" not in job, "gate and sign must not write"
-assert "id-token" not in text and "secrets: inherit" not in text and "continue-on-error" not in text
+assert "refs/heads/main" in sign, "the signing job must refuse any ref but main"
+assert "id-token: write" in sign and "secrets: inherit" not in text and "continue-on-error" not in text
 assert "    needs: gate\n" in sign and "    needs: sign\n" in stage
 steps = sign.split("\n      - ")[1:]
 def step(needle):
@@ -3686,7 +3687,7 @@ def step(needle):
     assert len(hits) == 1, f"{needle!r} is in {len(hits)} steps of the sign job, expected 1"
     return hits[0]
 key = step("ci-signing-keys.sh stable-pgp")
-for before in ("ci/release/fetch-unsigned.sh", "ci/release/fetch-windows-signature.sh", "ci/github/windows-verify-pinned.sh",
+for before in ("ci/release/fetch-unsigned.sh", "ci/release/fetch-windows-signature.sh", "ci/release/sign-windows.sh", "ci/github/windows-verify-pinned.sh",
                "ci/release/stable-gate.sh"):
     assert step(before) < key, f"{before} must come before the key"
 same = [i for i, st in enumerate(steps) if '"$now" == "$TAG_SHA"' in st]
@@ -3696,6 +3697,10 @@ assert "secrets." not in "".join(steps[:key]) + sign.split("\n      - ")[0], "no
 assert key < step("scripts/sign-stable-release.sh") < step("ci-signing-keys.sh cleanup")
 assert "if: ${{ always() }}" in steps[step("ci-signing-keys.sh cleanup")]
 assert sorted(set(re.findall(r"secrets\.(\w+)", text))) == ["STABLE_PGP_PASSPHRASE", "STABLE_PGP_PRIVATE_KEY"]
+assert "azure/login@053f7285eb20bf5469ef084617b0b24d3cec53fc" in sign
+assert "JSIGN_SHA256" in text and "--jsign-storetype TRUSTEDSIGNING" in sign
+assert '[[ -z "$INPUT_WIN_REF" || "$INPUT_WIN_REF" =~ ^[0-9a-f]{40}$ ]]' in sign
+assert "required: false" in text.split("windows_sig_ref:", 1)[1].split("type:", 1)[0]
 others = [p for p in Path(sys.argv[1]).parent.glob("*.yml") if p.name != "release-sign-stable.yml"]
 assert not [p.name for p in others if "STABLE_PGP" in p.read_text() or "stable-signing" in p.read_text()], "no other workflow may reach the stable key"
 PY
