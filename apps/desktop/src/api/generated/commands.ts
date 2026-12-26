@@ -132,6 +132,7 @@ import type {
   GrantPurposeSpec,
   GrantRequest,
   HapticKind,
+  HeldTransaction,
   HistoryFilterRequest,
   HistoryRequest,
   HistoryRows,
@@ -413,6 +414,14 @@ export function launchInfo(): Promise<LaunchInfo> {
  */
 export function recentNotices(): Promise<Array<RecentNotice>> {
   return invoke<Array<RecentNotice>>("recent_notices");
+}
+
+/**
+ * Payments the native bridge withheld during lock, oldest first. Each
+ * read drains the active network's pending list after unlock.
+ */
+export function takeHeldTransactions(network: string): Promise<Array<HeldTransaction>> {
+  return invoke<Array<HeldTransaction>>("take_held_transactions", { network });
 }
 
 /**
@@ -5840,6 +5849,7 @@ export function historyPageTimed(walletId: string, request: HistoryRequest): Pro
 export type CommandArgs = {
   launch_info: {  };
   recent_notices: {  };
+  take_held_transactions: { network: string };
   startup_mark: { mark: string };
   ui_settings: {  };
   set_ui_settings: { settings: UiSettings };
@@ -6496,6 +6506,7 @@ export type CommandArgs = {
 export type CommandResults = {
   launch_info: LaunchInfo;
   recent_notices: Array<RecentNotice>;
+  take_held_transactions: Array<HeldTransaction>;
   startup_mark: number;
   ui_settings: UiSettings;
   set_ui_settings: UiSettings;
@@ -7154,6 +7165,7 @@ export type CommandName = keyof CommandResults;
 export const COMMANDS: Record<CommandName, string> = {
   launch_info: "app",
   recent_notices: "app",
+  take_held_transactions: "app",
   startup_mark: "app",
   ui_settings: "app",
   set_ui_settings: "app",
