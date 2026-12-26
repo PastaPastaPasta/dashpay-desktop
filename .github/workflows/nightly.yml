@@ -332,6 +332,8 @@ jobs:
     env:
       DW_FUZZ_TOOLCHAIN: nightly-2026-10-09
       DW_FUZZ_WORK: ${{ github.workspace }}/.fuzz
+      # One target per CPU of the runner; libFuzzer runs each in one thread.
+      DW_FUZZ_JOBS: "4"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
