@@ -28,6 +28,14 @@ async function openGift(page: Page, key: string) {
   await expect(pane).toBeVisible();
 }
 
+/** The country gift cards are listed for, in the Stores filters. */
+async function pickCountry(page: Page, code: string) {
+  await page.getByTestId("explore-filters").click();
+  await page.getByTestId("gift-country-select").click();
+  await page.getByTestId(`gift-country-select-${code}`).click();
+  await page.getByTestId("explore-filter-apply").click();
+}
+
 /** An order's row in My gift cards. */
 async function openOrder(page: Page, id: string) {
   await page.getByTestId("sidebar-explore").click();
@@ -83,6 +91,52 @@ for (const theme of THEMES) {
     await page.getByTestId("sidebar-explore").click();
     if (!(await page.getByTestId("explore-my-cards-back").isVisible())) await page.getByTestId("explore-my-cards").click();
     await expect(page.getByTestId("gift-order-cr-order-1")).toBeVisible();
+  });
+}
+
+for (const theme of THEMES) {
+  test(`cards of the UK and Italy are listed for their country only and bought in pounds and euros (${theme})`, async ({ page }) => {
+    await openCardsRelay(page, theme);
+    await expect(giftRow(page, "fixture bookshop")).toHaveCount(0);
+
+    await pickCountry(page, "GB");
+    await expect(giftRow(page, "fixture bookshop")).toContainText("United Kingdom");
+    await expect(giftRow(page, "fixture trattoria")).toHaveCount(0);
+    await expect(giftRow(page, "fixture groceries")).toHaveCount(0);
+
+    // Sold worldwide in dollars and in pounds: a card each, told apart.
+    const pounds = page.locator('[data-testid="explore-merchant-row"][data-gift-key^="fixture barcode"]').filter({ hasText: "GBP" });
+    await expect(page.locator('[data-testid="explore-merchant-row"][data-gift-key^="fixture barcode"]')).toHaveCount(2);
+    await expect(pounds).toHaveCount(1);
+    await openGift(page, "fixture barcode");
+    await page.getByTestId("gift-amount-2500").click();
+    await expect(page.getByTestId("gift-summary")).toContainText("$24.83");
+    await openGift(page, (await pounds.getAttribute("data-gift-key"))!);
+    await page.getByTestId("gift-purchase-pane").getByLabel("Card value (GBP)").fill("30");
+    await expect(page.getByTestId("gift-summary")).toContainText("£29.10");
+
+    await openGift(page, "fixture bookshop");
+    await page.getByTestId("gift-amount-5000").click();
+    await expect(page.getByTestId("gift-summary")).toContainText("£47.50");
+    await expect(page.getByTestId("gift-purchase-pane")).not.toContainText("$");
+    await page.getByTestId("gift-quote-submit").click();
+    await signInInline(page);
+    await page.getByTestId("gift-quote-submit").click();
+    await expect(page.getByTestId("gift-order-pane")).toContainText("£50.00");
+    await expect(page.getByTestId("gift-order-pane")).toContainText("£47.50");
+    await pay(page);
+    await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible();
+    await expect(page.getByTestId("gift-order-pane")).toContainText("£50.00");
+    await page.getByTestId("sidebar-explore").click();
+    if (!(await page.getByTestId("explore-my-cards-back").isVisible())) await page.getByTestId("explore-my-cards").click();
+    await expect(page.getByTestId("gift-order-cr-order-1")).toContainText("£50.00");
+    await page.getByTestId("explore-my-cards-back").click();
+
+    await pickCountry(page, "IT");
+    await expect(giftRow(page, "fixture bookshop")).toHaveCount(0);
+    await openGift(page, "fixture trattoria");
+    await page.getByTestId("gift-amount-1000").click();
+    await expect(page.getByTestId("gift-summary")).toContainText("€9.60");
   });
 }
 

@@ -1350,6 +1350,7 @@ function CardsRelayOrderPane({
         merchant={matchedMerchant}
         title={title}
         cents={cents}
+        currency={details?.order.currency ?? preview?.currency}
         country={details?.order.country ?? null}
         statusLabel={statusLabel}
         statusTone={statusTone}

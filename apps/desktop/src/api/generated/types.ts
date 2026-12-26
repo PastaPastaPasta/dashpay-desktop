@@ -523,7 +523,7 @@ barcodeFormat: string | null, };
  * `max` and `savings` come with a merchant's details. `discount_bps` is the
  * lowest saving of its amounts, negative for a card sold above face value.
  */
-export type CardsRelayMerchant = { id: string, name: string, values: Array<number>, min: number | null, max: number | null, wholeDollarsOnly: boolean, discountBps: number,
+export type CardsRelayMerchant = { id: string, name: string, currency: string, values: Array<number>, min: number | null, max: number | null, wholeDollarsOnly: boolean, discountBps: number,
 /**
  * Each amount's own saving, smallest amounts first: every value's, or
  * the whole range's in parts that don't overlap.
@@ -566,7 +566,7 @@ export type CardsRelayOrder = { id: string, merchantId: string, merchantName: st
 /**
  * The card's face value.
  */
-cents: number,
+cents: number, currency: string,
 /**
  * What CardsRelay charges for it, in US cents.
  */

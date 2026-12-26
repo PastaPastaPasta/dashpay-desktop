@@ -20,6 +20,8 @@ export const services = {
     ipTitle: "Your IP address",
     ip: "Every seller, even while you browse.",
     ipBitrefill: "Every seller, even while you browse. Bitrefill also sees your country.",
+    ipCardsRelay: "Every seller, even while you browse. CardsRelay also sees your country.",
+    ipBitrefillCardsRelay: "Every seller, even while you browse. Bitrefill and CardsRelay also see your country.",
     choose: "Choose sellers",
   },
 } satisfies Tree;

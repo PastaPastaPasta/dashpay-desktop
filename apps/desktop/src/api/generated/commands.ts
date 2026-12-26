@@ -5269,8 +5269,8 @@ export function cardsrelayGiftCardSignOut(walletId: string): Promise<CardsRelayA
 /**
  * CardsRelay's orderable merchants (no sign-in needed).
  */
-export function cardsrelayGiftCardMerchants(): Promise<Array<CardsRelayMerchant>> {
-  return invoke<Array<CardsRelayMerchant>>("cardsrelay_gift_card_merchants");
+export function cardsrelayGiftCardMerchants(country: string): Promise<Array<CardsRelayMerchant>> {
+  return invoke<Array<CardsRelayMerchant>>("cardsrelay_gift_card_merchants", { country });
 }
 
 /**
@@ -5291,8 +5291,8 @@ export function cardsrelayGiftCardMerchant(merchantId: string, name: string): Pr
  * Orders one CardsRelay gift card, refunds to this wallet. `network`:
  * how it will be paid; the order says which one CardsRelay took.
  */
-export function cardsrelayGiftCardPurchase(walletId: string, merchantId: string, merchantName: string, cents: number, discountBps: number, network: CardsRelayNetwork): Promise<CardsRelayOrder> {
-  return invoke<CardsRelayOrder>("cardsrelay_gift_card_purchase", { walletId, merchantId, merchantName, cents, discountBps, network });
+export function cardsrelayGiftCardPurchase(walletId: string, merchantId: string, merchantName: string, cents: number, currency: string, discountBps: number, network: CardsRelayNetwork): Promise<CardsRelayOrder> {
+  return invoke<CardsRelayOrder>("cardsrelay_gift_card_purchase", { walletId, merchantId, merchantName, cents, currency, discountBps, network });
 }
 
 /**
@@ -6430,10 +6430,10 @@ export type CommandArgs = {
   cardsrelay_gift_card_account: { walletId: string };
   cardsrelay_gift_card_sign_in: { walletId: string };
   cardsrelay_gift_card_sign_out: { walletId: string };
-  cardsrelay_gift_card_merchants: {  };
+  cardsrelay_gift_card_merchants: { country: string };
   cardsrelay_gift_card_logo: { merchantId: string };
   cardsrelay_gift_card_merchant: { merchantId: string; name: string };
-  cardsrelay_gift_card_purchase: { walletId: string; merchantId: string; merchantName: string; cents: number; discountBps: number; network: CardsRelayNetwork };
+  cardsrelay_gift_card_purchase: { walletId: string; merchantId: string; merchantName: string; cents: number; currency: string; discountBps: number; network: CardsRelayNetwork };
   cardsrelay_gift_card_orders: { walletId: string };
   cardsrelay_gift_card_details: { walletId: string; orderId: string };
   cardsrelay_gift_card_open_claim: { walletId: string; orderId: string; card: number; host: string };
