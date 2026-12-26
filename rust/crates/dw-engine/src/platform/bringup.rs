@@ -330,11 +330,12 @@ impl NetworkSession {
             let _op = this.enter().await?;
             let manager = this.manager()?;
             let _lifecycle = this.platform.lifecycle.lock().await;
-            if only_wanted && !this.spv_is_wanted() {
+            if !only_wanted {
+                // Before the check, which fails on a full or read-only disk too.
+                this.spv_wanted.store(true, Ordering::SeqCst);
+            } else if !this.spv_is_wanted() {
                 return Ok(());
             }
-            // Before the check, which fails on a full or read-only disk too.
-            this.spv_wanted.store(true, Ordering::SeqCst);
             this.spv_config()?;
             if this.platform_spv_state(&manager) != SpvState::Stopped {
                 return Ok(());
