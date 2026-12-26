@@ -1056,6 +1056,11 @@ select.verbatim,
   overflow-wrap: anywhere;
 }
 
+/* A checkout's note the app cleared itself: its room stays (EstimateNote.tsx). */
+.gift-note-cleared {
+  visibility: hidden;
+}
+
 .tabs {
   display: flex;
   gap: var(--dw-space-xxs);
@@ -3551,8 +3556,8 @@ select.verbatim,
 
 /* A name in a sheet's words or its payee (a username of up to 63 characters has nowhere to break) wraps inside
    the sheet rather than run past it, as do a payment result's note and text (they name the contact accepted with it).
-   Only names and free text: an address keeps its own one-line rules. */
-.sheet :is(.sheet-text, .topup-title, .confirm-question) .verbatim,
+   Only names, free text and an address inside a sentence: one on its own line keeps its own rules. */
+.sheet :is(.sheet-text, .placeholder-note, .topup-title, .confirm-question) .verbatim,
 .sheet .pay-found > .pay-banner > span .verbatim,
 .sheet .pay-payee-names > :is(.pay-payee-name, .contact-row-username:not(.pay-payee-address)),
 .sheet :is([data-testid="pay-result-note"], [data-testid="pay-result-text"]) {

@@ -108,6 +108,8 @@ export interface ShieldedWorld {
   proofDue?: Record<string, number>;
   /** The pool has too few notes to withdraw from (`shielded.pool_too_small`). */
   poolTooSmall: boolean;
+  /** How many of the next reads of the Dash moved for a gift card order fail. */
+  purchasesUnread?: number;
   /** A hooked unshield refused for the pool's note floor whose signed spend and notes stay held. */
   poolTooSmallHeld?: boolean;
   /** The pool's proved note count a registration's readiness reads (C-funding F16); unset: 120
@@ -1098,6 +1100,10 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
   },
   purchase_moves: ({ walletId, provider, order }: { walletId: string; provider: string; order: string }, ctx: Ctx): PurchaseMove[] => {
     const s = shieldedOf(ctx, walletId, "purchase_moves");
+    if (s.purchasesUnread) {
+      s.purchasesUnread--;
+      raise("storage", "the wallet's records could not be read");
+    }
     return (s.purchases ?? [])
       .filter((p) => p.provider === provider && p.order === order && s.activity.some((a) => a.id === p.activity && a.status !== "failed"))
       .map((p) => ({ duffs: p.duffs, brings: p.brings, arriving: !p.arrived }));
