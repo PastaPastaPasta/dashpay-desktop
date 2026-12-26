@@ -24,9 +24,9 @@ const CTX_MERCHANTS: CtxMerchant[] = [
   { id: "ctx-2", name: "Corner Roast Coffee", values: [1000, 2500, 5000], min: null, max: null, wholeDollarsOnly: false, discountBps: 650, hasLogo: true },
 ];
 const CARDSRELAY_MERCHANTS: CardsRelayMerchant[] = [
-  { id: "cr-groceries-range", name: "Fixture Groceries", values: [], min: 500, max: 20_000, wholeDollarsOnly: false, discountBps: 400, savings: [{ min: 500, max: 9_999, discountBps: -150 }, { min: 10_000, max: 20_000, discountBps: 400 }], hasLogo: true, delayed: false, range: true, shielded: false, countries: ["US"], terms: "This card is redeemable in the U.S. only.\nIt cannot be exchanged for cash, except as required by law.\nLost or stolen cards are not replaced.", instructions: "1. Choose your groceries.\n2. Show the card\'s barcode at the till, or enter its number and PIN online." },
-  { id: "cr-barcode-fixed", name: "Fixture Barcode", values: [1000, 2500], min: null, max: null, wholeDollarsOnly: false, discountBps: 70, savings: [], hasLogo: false, delayed: false, range: false, shielded: false, countries: ["GLOBAL"], terms: null, instructions: null },
-  { id: "cr-premium-fixed", name: "Fixture Premium", values: [1000, 2500], min: null, max: null, wholeDollarsOnly: false, discountBps: -150, savings: [], hasLogo: false, delayed: true, range: false, shielded: false, countries: ["US"], terms: null, instructions: null },
+  { id: "cr-groceries-range", name: "Fixture Groceries", values: [], min: 500, max: 20_000, wholeDollarsOnly: false, discountBps: 400, savings: [{ min: 500, max: 9_999, discountBps: -150 }, { min: 10_000, max: 20_000, discountBps: 400 }], hasLogo: true, delayed: false, range: true, shielded: false, countries: ["US"], terms: "This card is redeemable in the U.S. only.\nIt cannot be exchanged for cash, except as required by law.\nLost or stolen cards are not replaced.", instructions: "1. Choose your groceries.\n2. Show the card\'s barcode at the till, or enter its number and PIN online.\n3. For help, visit www.fixture-groceries.example/help.", links: ["www.fixture-groceries.example/help"] },
+  { id: "cr-barcode-fixed", name: "Fixture Barcode", values: [1000, 2500], min: null, max: null, wholeDollarsOnly: false, discountBps: 70, savings: [], hasLogo: false, delayed: false, range: false, shielded: false, countries: ["GLOBAL"], terms: null, instructions: null, links: [] },
+  { id: "cr-premium-fixed", name: "Fixture Premium", values: [1000, 2500], min: null, max: null, wholeDollarsOnly: false, discountBps: -150, savings: [], hasLogo: false, delayed: true, range: false, shielded: false, countries: ["US"], terms: "https://www.fixture-premium.example/terms", instructions: null, links: ["https://www.fixture-premium.example/terms"] },
 ];
 const BITREFILL_CATALOG: Record<string, BitrefillMerchant[]> = {
   US: [
@@ -62,6 +62,7 @@ const BITREFILL_DETAILS: Record<string, BitrefillMerchantDetails> = {
     maxMinor: null,
     stepMinor: null,
     instructions: "Redeem at Hudson Market checkout.",
+    links: [],
   },
   "steam-usa": {
     id: "steam-usa",
@@ -79,6 +80,7 @@ const BITREFILL_DETAILS: Record<string, BitrefillMerchantDetails> = {
     maxMinor: 25_000,
     stepMinor: 100,
     instructions: "Cashier, please scan the QR code.",
+    links: [],
   },
   "amazon_de-germany": {
     id: "amazon_de-germany",
@@ -96,6 +98,7 @@ const BITREFILL_DETAILS: Record<string, BitrefillMerchantDetails> = {
     maxMinor: null,
     stepMinor: null,
     instructions: "Go to amazon.de/einloesen and enter your gift card code.",
+    links: [],
   },
   "rewe-germany": {
     id: "rewe-germany",
@@ -112,6 +115,7 @@ const BITREFILL_DETAILS: Record<string, BitrefillMerchantDetails> = {
     maxMinor: null,
     stepMinor: null,
     instructions: "Show the voucher code at any REWE checkout in Germany.",
+    links: [],
   },
   "rewe-france": {
     id: "rewe-france",
@@ -125,6 +129,7 @@ const BITREFILL_DETAILS: Record<string, BitrefillMerchantDetails> = {
     maxMinor: null,
     stepMinor: null,
     instructions: null,
+    links: [],
   },
   "amazon_co_uk-uk": {
     id: "amazon_co_uk-uk",
@@ -141,6 +146,7 @@ const BITREFILL_DETAILS: Record<string, BitrefillMerchantDetails> = {
     maxMinor: null,
     stepMinor: null,
     instructions: "Redeem at amazon.co.uk.",
+    links: [],
   },
   "amazon_jp-japan": {
     id: "amazon_jp-japan",
@@ -158,6 +164,7 @@ const BITREFILL_DETAILS: Record<string, BitrefillMerchantDetails> = {
     maxMinor: null,
     stepMinor: null,
     instructions: "Redeem at amazon.co.jp.",
+    links: [],
   },
   "rakuten-japan": {
     id: "rakuten-japan",
@@ -174,6 +181,7 @@ const BITREFILL_DETAILS: Record<string, BitrefillMerchantDetails> = {
     maxMinor: null,
     stepMinor: null,
     instructions: "Redeem with Rakuten Point.",
+    links: [],
   },
 };
 const fail = (message: string): AppError => ({ code: "invalid_argument", message, data: null });
@@ -274,6 +282,10 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       return (walletOf(world, walletId).account = { kind: "codeSent", email });
     },
     gift_card_open_terms: () => null,
+    gift_card_open_link: ({ link }) => {
+      if (!CARDSRELAY_MERCHANTS.some((m) => m.links.includes(link))) throw fail("No gift card seller gave this address.");
+      return null;
+    },
     gift_card_verify_email: ({ walletId, code }, { world }) => {
       const wallet = walletOf(world, walletId);
       if (wallet.account.kind !== "codeSent" || code !== "123456") throw fail("Check the email code.");
@@ -613,7 +625,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     },
     cardsrelay_gift_card_merchants: (_args, { world }) => {
       cardsrelayState(world);
-      return CARDSRELAY_MERCHANTS.map((m) => ({ ...m, shielded: takesShielded(world), values: [], min: null, max: null, savings: [], terms: null, instructions: null }));
+      return CARDSRELAY_MERCHANTS.map((m) => ({ ...m, shielded: takesShielded(world), values: [], min: null, max: null, savings: [], terms: null, instructions: null, links: [] }));
     },
     cardsrelay_gift_card_logo: ({ merchantId }, { world }) => {
       cardsrelayState(world);
@@ -834,6 +846,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
               pin: "4321",
               claimHost: order.claimHost,
               instructions: order.instructions,
+              links: [],
               barcode: world.bitrefillNoBarcode ? null : { format: "qr", content: "FIXTURE-BITREFILL-CODE" },
               expires: null,
               extras: [],

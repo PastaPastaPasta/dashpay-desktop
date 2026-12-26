@@ -6,6 +6,7 @@ mod cardsrelay_commands;
 pub(crate) mod ctx;
 mod ctx_commands;
 mod legacy;
+mod links;
 pub(crate) mod logo;
 mod piggy;
 mod store;
@@ -29,7 +30,7 @@ use zeroize::Zeroizing;
 
 use super::send::uri::{PaymentUri, UriParse, parse_plain_payment_uri};
 use super::send::{self, BroadcastOutcome};
-use crate::error::{AppError, ErrorData};
+use crate::error::{AppCode, AppError, ErrorData};
 use crate::ipc::commands;
 use crate::settings;
 use crate::state::{AppState, parse_wallet_id};
@@ -94,6 +95,8 @@ pub(crate) struct GiftCards {
     #[cfg(test)]
     cardsrelay_test: OnceLock<Result<cardsrelay::CardsRelay, AppError>>,
     pub(super) cardsrelay_logos: logo::Logos,
+    /// The web addresses in the sellers' texts, which the page may open.
+    links: links::SellerLinks,
     /// What a network's last CardsRelay catalogue says of each listing; its
     /// details don't repeat it.
     cardsrelay_notes: Mutex<HashMap<DashNetwork, HashMap<String, cardsrelay_commands::CatalogNotes>>>,
@@ -164,6 +167,7 @@ impl Default for GiftCards {
             #[cfg(test)]
             cardsrelay_test: OnceLock::new(),
             cardsrelay_logos: logo::Logos::new(logo::CARDSRELAY),
+            links: links::SellerLinks::default(),
             cardsrelay_notes: Mutex::default(),
             cardsrelay_serial: tokio::sync::Mutex::new(()),
             cardsrelay_keys: Mutex::new(HashSet::new()),
@@ -1027,6 +1031,8 @@ pub struct BitrefillMerchantDetails {
     pub max_minor: Option<u32>,
     pub step_minor: Option<u32>,
     pub instructions: Option<String>,
+    /// The web addresses in `instructions`, as written there: `gift_card_open_link` opens one.
+    pub links: Vec<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize, TS)]
@@ -1071,6 +1077,8 @@ pub struct BitrefillCardSecret {
     pub pin: Option<String>,
     pub claim_host: Option<String>,
     pub instructions: Option<String>,
+    /// The web addresses in `instructions`, as written there: `gift_card_open_link` opens one.
+    pub links: Vec<String>,
     /// What a cashier scans, when Bitrefill gives it.
     pub barcode: Option<GiftBarcode>,
     /// The card's expiry as Bitrefill wrote it.
@@ -1154,8 +1162,10 @@ pub struct CardsRelayMerchant {
     /// The card's terms, or the address of a page with them; only with a
     /// merchant's details, as `instructions`.
     pub terms: Option<String>,
-    /// How to redeem the card.
+    /// How to redeem the card, or the address of a page that says.
     pub instructions: Option<String>,
+    /// The web addresses in those texts, as written there: `gift_card_open_link` opens one.
+    pub links: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -1660,11 +1670,10 @@ impl<'a> Context<'a> {
             (data.cards.into_iter())
                 .map(|c| GiftCardSecret {
                     name: c.name,
+                    claim_host: redeem_page(c.claim_link.as_deref(), c.claim_code.as_deref())
+                        .and_then(|url| url.domain().map(str::to_owned)),
                     code: c.claim_code,
                     pin: c.claim_pin,
-                    claim_host: (c.claim_link.as_deref())
-                        .and_then(claim_url)
-                        .and_then(|url| url.domain().map(str::to_owned)),
                     barcode: c.barcode_link.as_deref().and_then(GiftBarcode::from_piggy_link),
                     extras: (c.answer.into_iter())
                         .map(|value| GiftCardField { label: "Answer".to_owned(), value })
@@ -1971,6 +1980,12 @@ fn claim_url(text: &str) -> Option<reqwest::Url> {
     Some(url)
 }
 
+/// The page that redeems a delivered card: its link, else its code when that
+/// is an address, as for a card that is only a link.
+fn redeem_page(link: Option<&str>, code: Option<&str>) -> Option<reqwest::Url> {
+    link.and_then(claim_url).or_else(|| code.map(str::trim).and_then(claim_url))
+}
+
 fn invoice_key(account: &str, order: &str) -> [u8; 32] {
     sha256::Hash::hash(format!("piggycards.v1:{account}:{order}").as_bytes()).to_byte_array()
 }
@@ -2008,6 +2023,18 @@ commands! {
         let open_failed = || fail("Could not open the PiggyCards terms and conditions.");
         tauri::async_runtime::spawn_blocking(|| crate::shell::open_detached(TERMS_URL))
             .await.map_err(|_| open_failed())?.map_err(|_| open_failed())
+    }
+
+    /// Opens a web address from a card's terms or instructions in the
+    /// browser: only one a seller gave this run, over HTTPS.
+    #[facade()]
+    fn gift_card_open_link(state, link: String) -> () {
+        let url = (state.gift_cards.links.page(&link))
+            .ok_or_else(|| AppError::invalid_argument("No gift card seller gave this address."))?;
+        tauri::async_runtime::spawn_blocking(move || crate::shell::open_detached(url.as_str()))
+            .await
+            .map_err(|e| AppError::app(AppCode::BrowserOpen, e.to_string()))?
+            .map_err(|e| AppError::app(AppCode::BrowserOpen, e.to_string()))
     }
 
     /// Verifies the email code, saves the generated password, and signs in.
@@ -2144,8 +2171,9 @@ commands! {
         if !matches!(GiftOrderStatus::from(data.status.as_str()), GiftOrderStatus::Complete) {
             return Err(fail("PiggyCards has not completed this gift card."));
         }
-        let url = data.cards.get(card as usize).and_then(|card| card.claim_link.as_deref())
-            .and_then(claim_url).filter(|url| url.domain() == Some(host.as_str()))
+        let url = data.cards.get(card as usize)
+            .and_then(|card| redeem_page(card.claim_link.as_deref(), card.claim_code.as_deref()))
+            .filter(|url| url.domain() == Some(host.as_str()))
             .ok_or_else(|| fail("The redemption link changed or is unavailable. Refresh the order."))?;
         check_active(&state, &ctx.session)?;
         let open_failed = || fail("Could not open the gift card redemption link.");

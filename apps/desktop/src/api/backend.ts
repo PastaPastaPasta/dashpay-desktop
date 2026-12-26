@@ -267,6 +267,7 @@ export interface Backend {
   giftCardAccounts(walletId: string): Promise<GiftStoredAccount[]>;
   giftCardSignup(walletId: string, email: string, termsAccepted: boolean): Promise<GiftAccount>;
   giftCardOpenTerms(): Promise<null>;
+  giftCardOpenLink(link: string): Promise<null>;
   giftCardVerifyEmail(walletId: string, code: string): Promise<GiftAccount>;
   giftCardSignIn(walletId: string, account: string | null): Promise<GiftAccount>;
   giftCardSignOut(walletId: string): Promise<GiftAccount>;

@@ -422,6 +422,10 @@ export type BitrefillAccount = { "kind": "guest", guestEmail: string | null, } |
 
 export type BitrefillCardSecret = { code: string | null, pin: string | null, claimHost: string | null, instructions: string | null,
 /**
+ * The web addresses in `instructions`, as written there: `gift_card_open_link` opens one.
+ */
+links: Array<string>,
+/**
  * What a cashier scans, when Bitrefill gives it.
  */
 barcode: GiftBarcode | null,
@@ -436,7 +440,11 @@ extras: Array<GiftCardField>, };
 
 export type BitrefillMerchant = { id: string, name: string, country: string, currency: string, inStock: boolean, };
 
-export type BitrefillMerchantDetails = { id: string, name: string, country: string, currency: string, inStock: boolean, supportsDash: boolean, packages: Array<BitrefillPackage>, minMinor: number | null, maxMinor: number | null, stepMinor: number | null, instructions: string | null, };
+export type BitrefillMerchantDetails = { id: string, name: string, country: string, currency: string, inStock: boolean, supportsDash: boolean, packages: Array<BitrefillPackage>, minMinor: number | null, maxMinor: number | null, stepMinor: number | null, instructions: string | null,
+/**
+ * The web addresses in `instructions`, as written there: `gift_card_open_link` opens one.
+ */
+links: Array<string>, };
 
 export type BitrefillOrder = { id: string, merchantId: string, merchantName: string, currency: string, faceMinor: number, paymentMinor: number | null, status: BitrefillOrderStatus, invoice: GiftInvoice | null, txid: string | null,
 /**
@@ -540,9 +548,13 @@ countries: Array<string>,
  */
 terms: string | null,
 /**
- * How to redeem the card.
+ * How to redeem the card, or the address of a page that says.
  */
-instructions: string | null, };
+instructions: string | null,
+/**
+ * The web addresses in those texts, as written there: `gift_card_open_link` opens one.
+ */
+links: Array<string>, };
 
 /**
  * How a CardsRelay order is paid: a Core transaction, or a Shielded send.

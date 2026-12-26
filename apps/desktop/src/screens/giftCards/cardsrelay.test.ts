@@ -30,7 +30,7 @@ const listing = (over: Partial<CardsRelayMerchant>): CardsRelayMerchant => ({
   shielded: true,
   countries: ["US"],
   terms: null,
-  instructions: null,
+  instructions: null, links: [],
   ...over,
 });
 
@@ -124,7 +124,7 @@ describe("CardsRelay in the merchant list", () => {
     expect(pickOffersForAmount(5000, [], null, null, { ctx: false, piggy: false }, null, [fixed])).toEqual([]);
     const bitrefill = {
       id: "b-1", name: "Mock Dual", country: "US", currency: "USD", inStock: true, supportsDash: true,
-      packages: [], minMinor: 500, maxMinor: 10_000, stepMinor: 100, instructions: null,
+      packages: [], minMinor: 500, maxMinor: 10_000, stepMinor: 100, instructions: null, links: [],
     };
     const ranked = pickOffersForAmount(2500, [], null, null, { ctx: false, piggy: false }, bitrefill, [premium]);
     expect(ranked.map((o) => o.provider)).toEqual(["bitrefill", "cardsrelay"]);
@@ -138,7 +138,7 @@ describe("CardsRelay in the merchant list", () => {
     const premium = [listing({ values: [2500], discountBps: -150 })];
     const bitrefill = {
       id: "b-1", name: "Mock Dual", country: "US", currency: "USD", inStock: true, supportsDash: true,
-      packages: [], minMinor: 500, maxMinor: 10_000, stepMinor: 100, instructions: null,
+      packages: [], minMinor: 500, maxMinor: 10_000, stepMinor: 100, instructions: null, links: [],
     };
     expect(providerCatalogs(null, null, bitrefill, premium).map((c) => c.provider)).toEqual(["bitrefill", "cardsrelay"]);
   });
@@ -167,7 +167,7 @@ describe("a CardsRelay card whose saving depends on the amount", () => {
     const bitrefill = {
       id: "b-1", name: "Mock Dual", country: "US", currency: "USD", inStock: true, supportsDash: true,
       packages: [{ packageValue: "50", faceMinor: 5000, paymentMinor: 5000 }, { packageValue: "1000", faceMinor: 100_000, paymentMinor: 100_000 }],
-      minMinor: null, maxMinor: null, stepMinor: null, instructions: null,
+      minMinor: null, maxMinor: null, stepMinor: null, instructions: null, links: [],
     };
     const first = (cents: number) => pickOffersForAmount(cents, null, null, null, signedIn, bitrefill, airline)[0].provider;
     expect([first(5000), first(100_000)]).toEqual(["bitrefill", "cardsrelay"]);

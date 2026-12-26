@@ -565,6 +565,8 @@ The provider returned an invalid identifier.
     —
 Could not open the PiggyCards terms and conditions.
     The browser could not be opened.
+No gift card seller gave this address.
+    —
 No payment was recorded for this order.
     No payment is recorded for this order.
 The recorded transaction ID is invalid.
