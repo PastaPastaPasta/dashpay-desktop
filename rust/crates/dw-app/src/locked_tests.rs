@@ -314,6 +314,11 @@ fn renderer_receives_only_safe_wallet_signals_through_a_lock() {
             .unwrap();
     });
     let sink = TauriSink::new(demo.handle().clone(), Arc::clone(&state.memory)).unwrap();
+    // The demo session can also send these network-only events on its own queue.
+    let session_notifications = [
+        json!({ "kind": "sessionOpened", "network": "regtest" }),
+        json!({ "kind": "masternodes", "network": "regtest" }),
+    ];
     let receive = || {
         for event in &events {
             sink.emit(event.clone());
@@ -331,7 +336,8 @@ fn renderer_receives_only_safe_wallet_signals_through_a_lock() {
             if !matches!(
                 event["kind"].as_str(),
                 Some("vaultLockState" | "lockProgress")
-            ) {
+            ) && !session_notifications.contains(&event)
+            {
                 batch.push(event);
             }
         }
