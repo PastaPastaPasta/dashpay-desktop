@@ -207,6 +207,12 @@ for (const source of ["shielded", "platform"] as const)
     await expect(go).toBeDisabled();
     await expect(go).toHaveAccessibleDescription(RESCANNING);
     await expect(page.getByTestId("pay-route-back")).toBeEnabled();
+    // The scan itself waits for Wi-Fi: that is what the user can change.
+    await sync(page, "onHold");
+    await expect(hold(page)).toHaveText(ON_HOLD);
+    await expect(go).toBeDisabled();
+    await sync(page, "ready");
+    await expect(hold(page)).toHaveText(RESCANNING);
     expect(await moves(page)).toEqual([]);
     await scanBehind(page, 0);
     await expect(hold(page)).toHaveCount(0);
