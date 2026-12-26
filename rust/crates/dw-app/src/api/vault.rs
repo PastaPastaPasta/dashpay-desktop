@@ -3746,6 +3746,16 @@ pub(crate) async fn after_lock(state: &crate::state::AppState) {
 mod tests {
     use super::*;
 
+    /// A change that stopped somewhere may be in force: the user is told to keep both, as after an unclear write.
+    #[test]
+    fn a_change_that_stopped_counts_as_unclear() {
+        let code = |e: EngineError| change_error(e).code_str().to_owned();
+        let stopped = EngineError::Internal("engine task panicked".into());
+        assert_eq!(code(stopped), VaultCode::ChangeUnclear.as_str());
+        let unchanged = EngineError::from(dw_vault::VaultError::Storage("no space".into()));
+        assert_eq!(code(unchanged), EngineCode::Storage.as_str());
+    }
+
     const ABANDON_12: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 
     #[test]

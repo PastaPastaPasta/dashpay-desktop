@@ -1623,6 +1623,7 @@ fn a_new_pin_in_doubt_is_not_dropped_before_the_restart() {
         assert_eq!(code(&e), "app.device_unlock_restart", "{e}");
     }
     assert_eq!(pin_entries(&store), entries);
+    demo.behind_lock_gate();
     demo.ok("close_network", json!({}));
     demo.open();
     assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");

@@ -319,7 +319,8 @@ shared `open_slot_b`, so there is one implementation.
   the user is told to keep both. An old file that is back under its name without any
   folder sync that held counts as unclear: a power cut can still bring the new one. Until the network
   is opened again, which reads the vault from disk, another create or
-  recovery with the device lock is refused (`app.device_unlock_restart`, "close
+  recovery with the device lock, and any change of the passphrase or the first
+  one, is refused (`app.device_unlock_restart`, "close
   and reopen the app"), as its new pending entry would replace the one the
   vault may now use. No refused slot is dropped until then either: the session goes
   by the vault it holds, not by the file. An
