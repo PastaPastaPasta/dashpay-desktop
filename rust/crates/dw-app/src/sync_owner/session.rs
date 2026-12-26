@@ -71,8 +71,12 @@ impl Chain for Session {
 
     fn reset(&self) -> Doing<'_> {
         Box::pin(async {
-            // Off already, maybe because it failed: the engine would start it again.
-            self.session.stop_spv().await?;
+            // Off already, maybe because it failed: the engine would start it
+            // again. A loop that did not end in time is no reason: the reset
+            // looks itself whether the sync is off.
+            if let Err(error) = self.session.stop_spv().await {
+                tracing::warn!(%error, "stopping the sync before a reset");
+            }
             crate::api::chain::reset_chain_data_of(&self.session).await
         })
     }

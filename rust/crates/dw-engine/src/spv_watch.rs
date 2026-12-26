@@ -45,6 +45,9 @@ impl NetworkSession {
                 };
                 if !session.spv_is_down(&manager) {
                     down = None;
+                    if !session.spv_wanted.load(Ordering::SeqCst) {
+                        pause = PAUSE_MIN;
+                    }
                     // Not while it starts: that may take long and fail.
                     if session.platform_spv_state(&manager) != SpvState::Running {
                         up = None;

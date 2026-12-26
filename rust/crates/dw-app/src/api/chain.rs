@@ -642,10 +642,8 @@ commands! {
     /// loops, then stops dash-spv. Idempotent.
     #[facade("NetworkSession::stop_spv")]
     fn stop_spv(state) -> () {
-        let session = state.session().await?;
-        state.sync.settled(state.sync.stop()).await?;
-        // One that failed is off already, and would be started again.
-        Ok(session.stop_spv().await?)
+        state.session().await?;
+        state.sync.settled(state.sync.stop()).await
     }
 
     /// Whether a payment of the wallet that waits for Dash on its way to the
