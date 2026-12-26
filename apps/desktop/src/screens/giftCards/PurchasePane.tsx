@@ -199,7 +199,7 @@ export function PurchasePane({
 
   const cardsrelayDetailQueries = useQueries({
     queries: merchant.cardsrelayOffers.map((listing) => ({
-      queryKey: ["cardsrelayGiftCards", networkDir, "merchant", listing.id] as const,
+      queryKey: ["cardsrelayGiftCards", networkDir, "merchant", listing.id, listing.currency] as const,
       queryFn: () => b.cardsrelayGiftCardMerchant(listing.id, listing.name),
       staleTime: 60_000,
       retry: false,
