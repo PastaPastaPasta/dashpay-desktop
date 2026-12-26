@@ -6444,7 +6444,6 @@
   "settings.backups.keyKindGroup": "نوع المفتاح",
   "settings.backups.keyKinds.descriptors": "listdescriptors true",
   "settings.backups.keyKinds.hdSeed": "بذرة HD (hex)",
-  "settings.backups.keyKinds.xprv": "المفتاح الخاص الموسّع",
   "settings.backups.keysLost": "إذا لم يعد الملف أو المفاتيح لديك، فأنشئ ملف dumpwallet (الإعدادات ← متقدم ← تصدير إلى Dash Core). يستطيع DashPay استيراد ذلك الملف. ليست له كلمة مرور: يمكن لأي شخص يحصل عليه أن يأخذ Dash الخاص بك.",
   "settings.backups.keysOnly": "نسختها الاحتياطية هي الملف أو المفاتيح التي أضفتها بها. احتفظ بالملف أو المفاتيح.",
   "settings.backups.listedAutomatic": "تلقائية، {when}",

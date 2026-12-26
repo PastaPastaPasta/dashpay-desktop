@@ -6444,7 +6444,6 @@
   "settings.backups.keyKindGroup": "キーの種類",
   "settings.backups.keyKinds.descriptors": "listdescriptors true",
   "settings.backups.keyKinds.hdSeed": "HDシード（16進数）",
-  "settings.backups.keyKinds.xprv": "拡張秘密鍵",
   "settings.backups.keysLost": "ファイルやキーがもう手元にない場合は、dumpwalletファイルを作成してください（「設定」▸「詳細設定」▸「Dash Core用にエクスポート」）。DashPayはこのファイルをインポートできます。このファイルにはパスワードがありません。手に入れた人は誰でも、このウォレットのDashを奪えます。",
   "settings.backups.keysOnly": "このウォレットのバックアップは、追加に使ったファイルやキーです。捨てずに保管してください。",
   "settings.backups.listedAutomatic": "自動作成、{when}",

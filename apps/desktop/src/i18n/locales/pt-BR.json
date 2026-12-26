@@ -6444,7 +6444,6 @@
   "settings.backups.keyKindGroup": "Tipo de chave",
   "settings.backups.keyKinds.descriptors": "listdescriptors true",
   "settings.backups.keyKinds.hdSeed": "Seed HD (hex)",
-  "settings.backups.keyKinds.xprv": "Chave privada estendida",
   "settings.backups.keysLost": "Se você não os tem mais, crie um arquivo dumpwallet (Configurações ▸ Avançado ▸ Exportar para o Dash Core). O DashPay pode importar esse arquivo. Ele não tem senha: quem o obtiver pode levar seus Dash.",
   "settings.backups.keysOnly": "O backup dela é o arquivo ou as chaves com que você a adicionou. Guarde-os.",
   "settings.backups.listedAutomatic": "Automático, {when}",

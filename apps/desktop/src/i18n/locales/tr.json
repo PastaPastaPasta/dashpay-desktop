@@ -6444,7 +6444,6 @@
   "settings.backups.keyKindGroup": "Anahtar türü",
   "settings.backups.keyKinds.descriptors": "listdescriptors true",
   "settings.backups.keyKinds.hdSeed": "HD ana anahtarı (hex)",
-  "settings.backups.keyKinds.xprv": "Genişletilmiş özel anahtar",
   "settings.backups.keysLost": "Bunlar artık elinizde yoksa bir dumpwallet dosyası oluşturun (Ayarlar ▸ Gelişmiş ▸ Dash Core için dışa aktar). DashPay bu dosyayı içe aktarabilir. Dosyanın parolası yoktur: onu ele geçiren herkes Dash coinlerinizi alabilir.",
   "settings.backups.keysOnly": "Bu cüzdanın yedeği, onu eklerken kullandığınız dosya veya anahtarlardır. Onları saklayın.",
   "settings.backups.listedAutomatic": "Otomatik, {when}",

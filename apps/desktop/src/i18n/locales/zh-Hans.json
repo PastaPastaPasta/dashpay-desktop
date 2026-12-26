@@ -6444,7 +6444,6 @@
   "settings.backups.keyKindGroup": "密钥类型",
   "settings.backups.keyKinds.descriptors": "listdescriptors true",
   "settings.backups.keyKinds.hdSeed": "HD 种子（十六进制）",
-  "settings.backups.keyKinds.xprv": "扩展私钥",
   "settings.backups.keysLost": "如果您已没有它们，请生成一个 dumpwallet 文件（“设置”▸“高级”▸“导出到 Dash Core”）。DashPay 可以导入该文件。它没有密码：任何拿到它的人都可以拿走您的 Dash。",
   "settings.backups.keysOnly": "它的备份就是您添加它时使用的文件或密钥。请妥善保管。",
   "settings.backups.listedAutomatic": "自动备份，{when}",

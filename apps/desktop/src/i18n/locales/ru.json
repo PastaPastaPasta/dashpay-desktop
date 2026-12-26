@@ -6444,7 +6444,6 @@
   "settings.backups.keyKindGroup": "Тип ключа",
   "settings.backups.keyKinds.descriptors": "listdescriptors true",
   "settings.backups.keyKinds.hdSeed": "HD seed (hex)",
-  "settings.backups.keyKinds.xprv": "Расширенный приватный ключ",
   "settings.backups.keysLost": "Если их больше нет, создайте файл dumpwallet («Настройки ▸ Дополнительно ▸ Экспорт для Dash Core»). DashPay может импортировать этот файл. У него нет пароля: любой, кто его получит, может забрать ваши Dash.",
   "settings.backups.keysOnly": "Резервной копией этого кошелька служат файл или ключи, использованные при его добавлении. Сохраните их.",
   "settings.backups.listedAutomatic": "Автоматическая, {when}",

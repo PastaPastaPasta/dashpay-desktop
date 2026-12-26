@@ -6444,7 +6444,6 @@
   "settings.backups.keyKindGroup": "키 종류",
   "settings.backups.keyKinds.descriptors": "listdescriptors true",
   "settings.backups.keyKinds.hdSeed": "HD 시드(16진수)",
-  "settings.backups.keyKinds.xprv": "확장 개인 키",
   "settings.backups.keysLost": "파일이나 키가 더 이상 없다면 dumpwallet 파일을 만드세요(설정 ▸ 고급 ▸ Dash Core용 내보내기). DashPay에서 이 파일을 가져올 수 있습니다. 이 파일에는 비밀번호가 없으므로, 파일을 손에 넣은 사람은 누구나 내 Dash를 가져갈 수 있습니다.",
   "settings.backups.keysOnly": "이 지갑의 백업은 추가할 때 사용한 파일이나 키입니다. 버리지 말고 보관하세요.",
   "settings.backups.listedAutomatic": "자동, {when}",
