@@ -907,7 +907,8 @@ async fn read_purchase(
 /// an unlock paired to it ([`shielded_kept::pairs`]) is settled, or one of
 /// `own`, the unmined unlocks spent as the wallet's own (none with "Spend
 /// unconfirmed funds" off). A linked one pays an address issued for it alone,
-/// so its payout is known by that, whatever this device's clock said.
+/// so its payout is known by that, whatever this device's clock said; of
+/// equal parts paying one address the oldest is paid first.
 pub(crate) fn purchase_moves<'a>(
     moves: &[MoveRecord],
     withdrawals: &[OwnWithdrawal],
@@ -919,6 +920,8 @@ pub(crate) fn purchase_moves<'a>(
         .filter(|m| attributed(m))
         .collect();
     let to_core = to_core(&moves);
+    let mut withdrawals: Vec<&OwnWithdrawal> = withdrawals.iter().collect();
+    withdrawals.sort_by_key(|w| w.at);
     let mut awaited: Vec<Awaited> = to_core.iter().map(|(_, a)| a.clone()).collect();
     awaited.extend(withdrawals.iter().map(|w| {
         let mut awaited = w.awaited();
@@ -937,9 +940,7 @@ pub(crate) fn purchase_moves<'a>(
             .filter(|(_, outs)| outs.iter().any(|o| spendable.contains(o)))
             .map(|(i, _)| i)
             .collect();
-    let mut linked: Vec<(usize, &OwnWithdrawal)> = withdrawals.iter().enumerate().collect();
-    linked.sort_by_key(|(_, w)| w.at);
-    (linked.into_iter())
+    (withdrawals.into_iter().enumerate())
         .filter_map(|(i, w)| {
             let PurchaseLink {
                 purchase: link,

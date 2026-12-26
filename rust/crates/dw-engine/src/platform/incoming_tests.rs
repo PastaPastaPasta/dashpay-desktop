@@ -916,6 +916,34 @@ fn a_purchase_move_arrives_once_its_payout_can_be_spent() {
     assert_eq!(read(settled, &[]), of([false, true]));
 }
 
+/// Of a move's equal parts the one payout that is in is the oldest's,
+/// whatever order the records are read in.
+#[test]
+fn one_payout_of_equal_parts_is_the_oldest_ones() {
+    let credits = 2 * C * 1_000_000;
+    let part = |at| {
+        let purchase = PurchaseIntent {
+            provider: "payment".into(),
+            order: "alone".into(),
+            duffs: 3_000_000,
+        };
+        PurchaseLink::of_step(purchase.into(), &core(), credits, at)
+    };
+    let (older, newer) = (AT, AT + 2 * 86_400);
+    let links = HashMap::from([([1; 32], part(newer)), ([2; 32], part(older))]);
+    let mut withdrawals = vec![withdrawal(1, credits), withdrawal(2, credits)];
+    (withdrawals[0].at, withdrawals[1].at) = (newer, older);
+    let mut paid = unlock(1, 2_000_000 - CORE_FEE);
+    paid.time = Some(newer + 60);
+    let unlocks = (vec![(paid, Standing::Settled)], &HashSet::new());
+    let sent = (dashcore::Network::Testnet, &[][..]);
+    let read: Vec<(u64, bool)> = purchase_moves(&[], &withdrawals, unlocks, &links, sent)
+        .into_iter()
+        .map(|(_, made)| (made.at, made.arriving))
+        .collect();
+    assert_eq!(read, [(older, false), (newer, true)]);
+}
+
 /// A block above the best ChainLock may still be replaced.
 #[test]
 fn a_moves_height_is_no_higher_than_the_best_chainlock() {
