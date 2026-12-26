@@ -29,6 +29,21 @@ const stuckAdd = (name: string, state: "recorded" | "stopped" | "uncounted", the
 const unconfirmed = (name: string, open: (p: Page) => Promise<void>): Case => ({ name: `payment-unconfirmed-${name}`, scenario: "shielded-payment-unconfirmed", open });
 const UNCONFIRMED_ROW = `[data-txid="${"c0ffee05".repeat(8)}"]`;
 
+/** What the sheet says once a change of what opens the wallet may or may not be in force. */
+const changeUnclear = (name: string, extra: string, row: string, sheet: string, scenario?: string): Case => ({
+  name,
+  scenario,
+  extra,
+  open: async (p) => {
+    await fromMore(p, "settings-security");
+    await p.evaluate(() => void (window.__dwFixture!.world.changeUnclear = true));
+    await p.getByTestId(row).tap();
+    for (const field of ["new", "repeat"]) await p.getByTestId(`${sheet}-${field}`).fill("Fixture pass 42!");
+    await p.getByTestId(`${sheet}-submit`).tap();
+    await p.getByTestId(`${sheet}-unclear`).waitFor();
+  },
+});
+
 // Sheets with words of their own that no route opens.
 const SHEETS: Case[] = [
   stuckAdd("repair-own-payment", "recorded"),
@@ -38,6 +53,8 @@ const SHEETS: Case[] = [
   unconfirmed("home", (p) => p.getByTestId("pending-unconfirmed").first().waitFor()),
   unconfirmed("list", async (p) => void (await p.getByTestId("breakdown-shielded").tap(), await p.getByTestId("pending-unconfirmed-note").first().waitFor())),
   unconfirmed("details", async (p) => void (await p.locator(UNCONFIRMED_ROW).first().tap(), await p.getByTestId("tx-detail-unconfirmed").waitFor())),
+  changeUnclear("change-unclear", "&unlock=device", "settings-change-passphrase", "settings-change"),
+  changeUnclear("encrypt-unclear", "", "settings-encrypt", "settings-encrypt", "unencrypted"),
   { name: "swap-form", extra: "&network=mainnet", open: async (p) => void (await navigate(p, "swap"), await p.getByTestId("dex-start-buy").tap(), await p.getByText("Enter an amount to get a quote.").first().waitFor()) },
   { name: "sync", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").tap(), await p.getByTestId("sync-sheet").waitFor()) },
   { name: "sync-not-synced", scenario: "shielded-pass-failed", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").tap(), await p.getByTestId("sync-sheet").waitFor()) },

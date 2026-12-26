@@ -1,11 +1,9 @@
 import { expect, test, type Page } from "./base";
-import { fromMore, horizontalOverflow, openPhone } from "./phone";
+import { fromMore, openPhone } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 
 // A change of what opens the wallet that the disk did not confirm: either the old or the new may open it after a
 // restart (docs/design/MOBILE-UNLOCK.md). The sheet says to keep both, and goes on saying it until it is closed.
-
-const LANGUAGES = ["en", "de", "es", "fr", "it", "pt-BR", "pl", "tr", "ru", "uk", "ar", "ja", "ko", "zh-Hans"];
 
 const NEW = "Fixture pass 42!";
 
@@ -73,16 +71,3 @@ for (const [name, change] of Object.entries(CHANGES))
     await page.getByTestId(`${change.sheet}-unclear-close`).tap();
     await expect(page.getByTestId(`${change.sheet}-sheet`)).toHaveCount(0);
   });
-
-test("it fits in every language", async ({ page }) => {
-  test.setTimeout(120_000);
-  for (const lang of LANGUAGES) {
-    await openPhone(page, "funded", "light", `&unlock=device&lang=${lang}`);
-    await fromMore(page, "settings-security");
-    await page.evaluate(() => void (window.__dwFixture!.world.changeUnclear = true));
-    await CHANGES["phone's lock to passphrase"].go(page);
-    await expect(page.getByTestId("settings-change-unclear").getByRole("alert")).toBeInViewport({ ratio: 1 });
-    await expect(page.getByTestId("settings-change-unclear-close")).toBeInViewport({ ratio: 1 });
-    expect(await horizontalOverflow(page), lang).toEqual([]);
-  }
-});
