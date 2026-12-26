@@ -402,6 +402,8 @@ export const pay = {
     shielded: "Comes from your Shielded balance.",
     core: "Comes from your Dash wallet.",
     both: "Comes from your Shielded balance and Dash wallet.",
+    /** Dash may have moved for an earlier payment that was not sent; the wallet could not read whether it did. */
+    unchecked: "The wallet couldn't check whether Dash already moved for an earlier payment, so nothing was moved or paid now. Try again.",
   },
   request: {
     title: "Payment request",

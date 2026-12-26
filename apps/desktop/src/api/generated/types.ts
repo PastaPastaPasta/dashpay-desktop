@@ -4353,16 +4353,30 @@ export type PsbtStatus = "missingInputInfo" | "needsSignatures" | "complete";
 export type PublishStateName = "local" | "published" | "deferredUntilTwoContacts";
 
 /**
- * The gift card payment a move from Shielded to the Dash wallet is made
- * for: the order `order` of the seller `provider`, and what its invoice
- * asks for.
+ * The payment a move from Shielded to the Dash wallet is made for: the
+ * order `order` of the gift card seller `provider`, and what its invoice
+ * asks for. A payment with no order of its own (a swap's deposit, a
+ * merchant's request) goes by one name for all of the wallet's.
  */
 export type PurchaseIntent = { provider: string, order: string, duffs: number, };
 
 /**
- * A move made for a gift card order that went, or still may.
+ * A move made for a payment that went, or still may.
  */
 export type PurchaseMove = {
+/**
+ * Its shielded history row's id.
+ */
+id: string,
+/**
+ * The wallet's own address it pays, which no other move does; a move of
+ * several transitions pays one with all of them.
+ */
+address: string,
+/**
+ * UNIX seconds it was recorded.
+ */
+at: number,
 /**
  * The payment it was made for (`PurchaseIntent.duffs`).
  */
@@ -4374,7 +4388,12 @@ brings: number,
 /**
  * The Dash wallet can't spend it yet.
  */
-arriving: boolean, };
+arriving: boolean,
+/**
+ * The wallet sent as much as the payment to someone else since, or may
+ * have: it can't be said that the payment was not sent.
+ */
+maybePaid: boolean, };
 
 /**
  * QR code modules, row-major: `modules[y * size + x]`, `true` = dark.

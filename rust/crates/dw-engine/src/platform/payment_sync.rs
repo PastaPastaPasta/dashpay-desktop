@@ -38,7 +38,7 @@ pub enum MovePurpose {
 /// What a move from Shielded is for ([`super::DashPay::shielded_move`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MoveFor {
-    /// A payment of this gift card order waits for the Dash, which is found
+    /// This payment waits for the Dash, which is found
     /// by it again after a restart.
     Purchase(PurchaseIntent),
     Payment,

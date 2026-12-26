@@ -56,6 +56,7 @@ import { ExportStagingBanner } from "./ExportStagingBanner";
 import { focusHomeAfterDismiss, focusHomeOnceGone, ProtocolAdvisoryBanner } from "./ProtocolAdvisoryBanner";
 import { RestoredBanner } from "./RestoredBanner";
 import { RestoredStatePanel } from "./RestoredStatePanel";
+import { UnsentPaymentNotice } from "./UnsentPaymentNotice";
 import { UpgradeNoticeBanner } from "./UpgradeNoticeBanner";
 import { DroppedNoticeBanner } from "./DroppedNoticeBanner";
 import { KeepFileNotice } from "./KeepFileNotice";
@@ -1412,6 +1413,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
         <RestoredStatePanel />
         <UpgradeNoticeBanner />
         <HistoryGapNotice />
+        {!trezor && <UnsentPaymentNotice walletId={walletId} />}
         {!trezor && <OwnAddressNotice walletId={walletId} />}
         {!trezor && <ShieldedClosedNotice walletId={walletId} />}
         <UpgradeReplayNotice walletId={walletId} />

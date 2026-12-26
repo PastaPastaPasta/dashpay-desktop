@@ -2881,7 +2881,7 @@ export function incomingTransfers(walletId: string): Promise<Array<IncomingTrans
 }
 
 /**
- * The moves from Shielded made for the gift card order `order` of
+ * The moves from Shielded made for the payment `order` of
  * `provider`, the oldest first: a restart in the middle of one goes on
  * with it.
  */
@@ -3354,7 +3354,7 @@ export function shieldedMost(walletId: string, kind: ShieldedSpendKind): Promise
 /**
  * Shielded → the wallet's own Dash wallet or Platform address: moves
  * `credits` as quoted, in one or more transitions, under `grant`.
- * `purchase`: the gift card payment a move to the Dash wallet is for.
+ * `purchase`: the payment a move to the Dash wallet is for.
  * `purpose` of any other: what is not said is a payment, refused while
  * the sync is not running (`platform.sync_not_ready`) before `grant` is
  * used, as a gift card's is.
@@ -3378,7 +3378,7 @@ export function shieldedMoveDismiss(walletId: string, id: string): Promise<Shiel
 }
 
 /**
- * Gives up the rest of the moves made for a gift card order that were
+ * Gives up the rest of the moves made for a payment that were
  * cut off part way, before a payment of the order moves it itself.
  */
 export function stopPurchaseMoves(walletId: string, provider: string, order: string): Promise<null> {

@@ -101,7 +101,7 @@ use serde::{Deserialize, Serialize};
 
 use super::errors::{PlatformError, ShieldedError};
 use super::flows::{BudgetPurpose, FlowKind};
-use super::incoming::{HandedStep, MovePurchase, PurchaseLink};
+use super::incoming::{HandedStep, MovePurchase, PurchaseLink, still_stops};
 use super::lease::{Lease, LeaseError};
 use super::payment_sync::MovePurpose;
 use super::registration::grant_cap;
@@ -1267,7 +1267,8 @@ fn purchases_of(rows: Vec<(String, Option<String>)>) -> HashMap<String, MovePurc
 
 /// The transitions handed to the library of the moves made for the gift card
 /// order hashed `order`. One noted planned again took no notes: a later spend
-/// of them is another's. A record of theirs that does not read fails the call.
+/// of them is another's. A record of theirs that does not read fails the call,
+/// for a day ([`still_stops`]).
 pub(super) async fn made_for(
     session: &NetworkSession,
     wallet: WalletId,
@@ -1283,9 +1284,12 @@ pub(super) async fn made_for(
         return Ok(Vec::new());
     }
     let all = records(session, wallet).await?;
-    if all.other.iter().any(|o| ids.contains_key(&o.id)) {
+    let now = crate::coins::now_secs();
+    // One whose date does not read either stops them for good.
+    let stops = |o: &Other| o.created_at == 0 || still_stops(o.created_at, now);
+    if (all.other.iter()).any(|o| ids.contains_key(&o.id) && stops(o)) {
         return Err(PlatformError::Storage {
-            detail: "an unreadable record of a gift card order's move".into(),
+            detail: "an unreadable record of a payment's move".into(),
         }
         .into());
     }

@@ -25,7 +25,9 @@ use dw_vault::{Credential, GrantPurpose};
 use super::own_spend_disk_tests::{
     Accept, COIN, FUNDED_AT, abandon, fresh_address, funding, prepare, wait_stored,
 };
-use super::{BIRTH, balances, engine_wallet, instant_lock, mempool, mined, reopen, rows};
+use super::{
+    BIRTH, balances, engine_wallet, instant_lock, mempool, mined, reopen, rows, wait_stored_locked,
+};
 use crate::history::TxStatusKind;
 use crate::send::{CoinSource, FeeMode, SendFailure};
 use crate::session::NetworkSession;
@@ -1132,27 +1134,16 @@ fn the_estimate_says_a_payment_waits_for_an_incoming_one() {
     assert!(!estimate(CoinSource::Any));
 }
 
-/// #2688: the Dash a gift card payment moved from Shielded is arriving until
-/// the payment can spend it, across a restart either side of its arrival.
-/// The link is written here as the engine stores it.
-#[test]
-fn a_purchases_move_is_arriving_until_the_dash_wallet_can_spend_it() {
+/// Keeps a withdrawal from Shielded of [`UNLOCKED`] to `to`, made for a payment
+/// of `duffs` of order `7`: its link is written here as the engine stores it.
+pub(super) fn keep_payments_move(session: &NetworkSession, id: WalletId, to: &Address, duffs: u64) {
     use dashcore::hashes::sha256;
-    let (_dir, engine, mut session, id) = engine_wallet();
-    mined(
-        &engine,
-        &session,
-        id,
-        FUNDED_AT,
-        vec![super::own_spend_disk_tests::foreign()],
-    );
-    let to = fresh_address(&engine, &session, id);
-    own_withdrawal(&session, id, 1, &to, UNLOCKED);
+    own_withdrawal(session, id, 1, to, UNLOCKED);
     let order = sha256::Hash::hash(b"piggy\n7").to_string();
     let link = serde_json::json!({
         "purchase": {
             "order": order,
-            "duffs": PAY,
+            "duffs": duffs,
         },
         "script": hex::encode(to.script_pubkey().as_bytes()),
         "credits": (UNLOCKED + 190) * 1_000,
@@ -1164,11 +1155,131 @@ fn a_purchases_move_is_arriving_until_the_dash_wallet_can_spend_it() {
     (session.live().unwrap().appdb)
         .set_setting_durable(&scope, &key, Some(&link))
         .unwrap();
+}
+
+/// The moves [`keep_payments_move`] kept.
+pub(super) fn payments_moves(
+    engine: &Engine,
+    session: &Arc<NetworkSession>,
+    id: WalletId,
+) -> Vec<crate::platform::PurchaseMove> {
+    let dashpay = session.dashpay(id);
+    (engine.block_on(dashpay.purchase_moves("piggy".into(), "7".into()))).unwrap()
+}
+
+/// The Dash wallet with one foreign coin, and a move on its way to the address
+/// returned for a payment of [`PAY`].
+fn wallet_with_a_payments_move() -> (
+    tempfile::TempDir,
+    Engine,
+    Arc<NetworkSession>,
+    WalletId,
+    Address,
+) {
+    let (dir, engine, session, id) = engine_wallet();
+    mined(
+        &engine,
+        &session,
+        id,
+        FUNDED_AT,
+        vec![super::own_spend_disk_tests::foreign()],
+    );
+    let to = fresh_address(&engine, &session, id);
+    keep_payments_move(&session, id, &to, PAY);
+    (dir, engine, session, id, to)
+}
+
+/// What the wallet's coin list offers of `to`'s, in duffs.
+fn at_address(engine: &Engine, session: &Arc<NetworkSession>, id: WalletId, to: &Address) -> u64 {
+    let filter = crate::CoinFilter {
+        include_locked: true,
+        fully_mixed_only: false,
+        min_confirmations: None,
+    };
+    (engine.block_on(session.utxos(id, filter)).unwrap().iter())
+        .filter(|c| c.address == to.to_string() && c.spendable)
+        .map(|c| c.amount)
+        .sum()
+}
+
+/// After the Dash moved and before the payment is sent, a restart finds the
+/// move, its address and its Dash, and no payment. A payment the app marked as
+/// sent, whether or not it left, is one that may have been sent: the move says
+/// so and its coin is not offered, across a restart that lost its record.
+#[test]
+fn a_restart_tells_a_payment_not_sent_from_one_that_may_have_been() {
+    let (_dir, engine, mut session, id, to) = wallet_with_a_payments_move();
     let read = |engine: &Engine, session: &Arc<NetworkSession>| {
-        let dashpay = session.dashpay(id);
-        (engine.block_on(dashpay.purchase_moves("piggy".into(), "7".into())))
+        let made = payments_moves(engine, session, id);
+        assert_eq!(made.len(), 1);
+        assert_eq!(made[0].address, to.to_string());
+        assert_eq!(made[0].id, hex::encode([1u8; 32]));
+        (made[0].arriving, made[0].maybe_paid)
+    };
+    let paid = unlock(&to, UNLOCKED, 42);
+    mempool(&engine, &session, id, &paid);
+    instant_lock(&engine, &session, id, &paid);
+    wait_stored_locked(&session, id, paid.txid());
+    assert_eq!(read(&engine, &session), (false, false));
+    session = reopen(&engine, session);
+    assert_eq!(read(&engine, &session), (false, false));
+    assert_eq!(at_address(&engine, &session, id, &to), UNLOCKED);
+
+    let coin = CoinSource::Outpoints(vec![OutPoint::new(paid.txid(), 0)]);
+    let sent = super::own_spend_disk_tests::send(&engine, &session, id, coin, PAY, false);
+    // The wallet has not recorded it yet: its sent mark says so.
+    assert!(session.hub.history.get(&id, &sent.txid()).is_none());
+    assert_eq!(read(&engine, &session), (false, true));
+    session = reopen(&engine, session);
+    assert_eq!(
+        read(&engine, &session),
+        (false, true),
+        "its record was lost"
+    );
+    assert_eq!(at_address(&engine, &session, id, &to), 0);
+
+    // Abandoned, it was not sent, and the Dash is there again.
+    abandon(&engine, &session, id, sent.txid());
+    assert!(!read(&engine, &session).1, "abandoned");
+}
+
+/// Another amount paid to someone is not the payment.
+#[test]
+fn another_payment_is_not_the_one_a_move_was_made_for() {
+    let (_dir, engine, session, id, to) = wallet_with_a_payments_move();
+    let own = unlock(&to, UNLOCKED, 42);
+    mined(&engine, &session, id, REQUESTED + 1, vec![own.clone()]);
+    let coin = CoinSource::Outpoints(vec![OutPoint::new(own.txid(), 0)]);
+    super::own_spend_disk_tests::send(&engine, &session, id, coin, PAY + 1, false);
+    assert!(!payments_moves(&engine, &session, id)[0].maybe_paid);
+}
+
+/// A removed wallet's moves go with it, also when it is added again.
+#[test]
+fn a_removed_wallets_moves_are_forgotten() {
+    let (_dir, engine, session, id, _) = wallet_with_a_payments_move();
+    let kept = |of: &str| {
+        (session.live().unwrap().appdb)
+            .settings_with_prefix(&dw_appdb::local_scope(&id.to_string()), of)
             .unwrap()
-            .into_iter()
+            .len()
+    };
+    assert_eq!(kept("shielded-purchase:"), 1);
+    let wipe = (session.vault())
+        .authorize(GrantPurpose::Wipe, Some(&id.0), Credential::None)
+        .unwrap()
+        .id;
+    engine.block_on(session.remove_wallet(id, wipe)).unwrap();
+    assert_eq!(kept("shielded-purchase:"), 0);
+}
+
+/// #2688: the Dash a payment moved from Shielded is arriving until the payment
+/// can spend it, across a restart either side of its arrival.
+#[test]
+fn a_purchases_move_is_arriving_until_the_dash_wallet_can_spend_it() {
+    let (_dir, engine, mut session, id, to) = wallet_with_a_payments_move();
+    let read = |engine: &Engine, session: &Arc<NetworkSession>| {
+        (payments_moves(engine, session, id).into_iter())
             .map(|m| (m.duffs, m.brings, m.arriving))
             .collect::<Vec<_>>()
     };
