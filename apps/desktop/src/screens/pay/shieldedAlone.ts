@@ -118,6 +118,9 @@ async function readLeft(api: LeftApi, walletId: string, of: Parameters<typeof mo
 /** What is left of the moves made for the payments of `of`. */
 export const leftOf = (api: LeftApi, walletId: string, of: Parameters<typeof movesOf>[2] = ALONE): Promise<Left[]> => readLeft(api, walletId, of).then(({ left }) => left);
 
+/** What a swap's memo (80 bytes at most) costs, in outputs. `takes` isn't told of one, and counts it for `waits`. */
+const MEMO_OUTPUTS = 3;
+
 /** What a payment of `amount` to `outputs` recipients takes of `left`, none of it another payment's: one move's Dash
  * where that pays it, one that is all in first, else all there is, whether or not (`pays`) that is enough. `waits`: what can be spent of it now is not, and more comes. */
 function takes(walletId: string, left: readonly Left[], amount: number, outputs: number): { addresses: string[]; duffs: number[]; pays: boolean; waits: boolean } {
@@ -127,7 +130,7 @@ function takes(walletId: string, left: readonly Left[], amount: number, outputs:
   const taken = one ? [one] : free;
   const duffs = taken.flatMap((l) => l.duffs);
   const ready = taken.flatMap((l) => l.ready);
-  return { addresses: taken.map((l) => l.address), duffs, pays: coinsPay(duffs, amount, outputs), waits: ready.length < duffs.length && !coinsPay(ready, amount, outputs) };
+  return { addresses: taken.map((l) => l.address), duffs, pays: coinsPay(duffs, amount, outputs), waits: ready.length < duffs.length && !coinsPay(ready, amount, outputs + MEMO_OUTPUTS) };
 }
 
 /** Whether Dash earlier moves left (`left`) pays `duffs`, with what a move from Shielded can add (`more`) or without. */

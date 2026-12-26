@@ -161,6 +161,14 @@ it("the review says that a payment waits only where the Dash it takes is still o
   const parts = world([[coin(0, AMOUNT + FEE_ROOM)]], { purchaseMoves: vi.fn(async () => [{ ...kept[0], arriving: false }, kept[1]]) });
   expect((await estimateAlone(parts.api, WALLET_A, spec))!.fundedBy).toMatchObject({ credits: null });
   expect((await estimateAlone(parts.api, WALLET_A, spec))!.fundedBy!.waits).toBeUndefined();
+  // It is said where what is in would not pay a swap's memo too, which costs less than three outputs.
+  const FEE = 14_800 + 4 * 3_400 + 1_000;
+  for (const [brings, said] of [[AMOUNT + FEE, undefined], [AMOUNT + FEE - 1, true]] as const) {
+    landed.clear();
+    const memo = world([[coin(0, brings)]], { purchaseMoves: vi.fn(async () => [{ ...kept[0], brings, arriving: false }, kept[1]]) });
+    expect((await estimateAlone(memo.api, WALLET_A, spec))!.fundedBy).toMatchObject({ credits: null });
+    expect((await estimateAlone(memo.api, WALLET_A, spec))!.fundedBy!.waits).toBe(said);
+  }
   // Half of it in, and the payment moves the rest: its own move is no Dash already on its way.
   kept = [aMove(OWN, AMOUNT / 2)];
   const rest = (await estimateAlone(world([[coin(0, AMOUNT / 2)]]).api, WALLET_A, spec))!.fundedBy!;

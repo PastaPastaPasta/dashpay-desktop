@@ -195,6 +195,9 @@ export function resetFunding() {
  * alone, and the engine, which takes the largest coins first, pays without it. */
 const counted = (short: Shortfall): bigint => (short.available > BigInt(SMALL_CHANGE) ? short.available : 0n);
 
+/** Whether coins of the Dash wallet's own may pay beside `landing` coins still to come. */
+const holds = (short: Shortfall, landing: number): boolean => counted(short) > 0n || (landing > 0 && short.available > 0n);
+
 /** What the Dash wallet lacks to pay `short`, with the room for the payment's fee, in duffs. */
 const lacks = (short: Shortfall): bigint => short.needed - counted(short) + BigInt(FEE_ROOM);
 
@@ -206,6 +209,14 @@ function shortWith(short: Shortfall, amount: number, outputs: number, held: numb
   const coins = own && short.needed === BigInt(amount) ? (spent?.coins ?? held.length) : 0;
   const available = short.available - BigInt(spent?.left ?? 0);
   return { ...short, available: available > 0n ? available : 0n, needed: short.needed + BigInt(feeBeyondRoom(coins + landing, outputs)) };
+}
+
+/** Whether the coins the Dash wallet holds (`held`; `null`: unread) and the `parts` of its moves still to land pay `amount`
+ * to `outputs` recipients. A part that landed since the wallet said what is `available` is in both lists: all there was
+ * then has to pay too. */
+function comingPays(held: number[] | null, parts: number[], available: bigint, amount: number, outputs: number): boolean {
+  const all = Number(available) + parts.reduce((sum, d) => sum + d, 0);
+  return parts.length > 0 && coinsPay([...(held ?? []), ...parts], amount, outputs) && coinsPay([all], amount, outputs);
 }
 
 export type FundedEstimate = TxEstimate & { fundedBy?: FundingPlan };
@@ -321,7 +332,7 @@ export async function estimateFunded(api: FundingApi, walletId: string, spec: Dr
   const parts = made.filter((m) => m.arriving).map((m) => m.brings);
   const landing = parts.length;
   const own = counted(named) > 0n;
-  const held = own || (landing > 0 && named.available > 0n) ? await spendableCoins(api, walletId).catch(() => null) : [];
+  const held = holds(named, landing) ? await spendableCoins(api, walletId).catch(() => null) : [];
   if (own && named.needed === BigInt(amount) && held === null) return null;
   /** The shortfall when the move lands as `landing` coins. */
   const shortOnce = (landing: number) => shortWith(named, amount, 1 + spec.more.length, held ?? [], landing);
@@ -332,11 +343,8 @@ export async function estimateFunded(api: FundingApi, walletId: string, spec: Dr
   const onWay = coming(made);
   const ofOrder = { made: brings(made), counts: Number(named.available) + onWay, ...(onWay > 0 && { waits: true as const }) };
   const rest = () => lacks(short) - BigInt(onWay);
-  // The room was moved with the order's own move: what is left of it need not be whole, only pay the fee. A part
-  // that landed since the refusal is in both lists: all there was then has to pay too.
-  const pay = (duffs: number[]) => coinsPay(duffs, amount, 1 + spec.more.length);
-  const pays = landing > 0 && pay([...(held ?? []), ...parts]) && pay([Number(named.available) + onWay]);
-  if (pays || rest() <= 0n) return fundedEstimate(amount, short, null, mixed, onWay, ofOrder);
+  // The room was moved with the order's own move: what is left of it need not be whole, only pay the fee.
+  if (comingPays(held, parts, named.available, amount, 1 + spec.more.length) || rest() <= 0n) return fundedEstimate(amount, short, null, mixed, onWay, ofOrder);
   // What it holds may pay with it: nothing more moves on a guess.
   if (held === null) return null;
   const status = await api.shieldedStatus(walletId).catch(() => null);
@@ -432,8 +440,11 @@ export async function runFunding(
   if ("paid" in answer) return { estimate: answer.paid, cost: 0 };
   const { available } = answer.short;
   // As the review counted it: each part still to land is a coin of the payment, and so are those the wallet holds.
-  const held = plan.credits !== null && counted(answer.short) > 0n ? await spendableCoins(api, walletId).catch(() => []) : [];
-  const short = shortWith(answer.short, amount, 1 + spec.more.length, held, made.filter((m) => m.arriving).length);
+  const parts = made.filter((m) => m.arriving).map((m) => m.brings);
+  const held = plan.credits !== null && holds(answer.short, parts.length) ? await spendableCoins(api, walletId).catch(() => null) : [];
+  if (held === null) throw new PayFundingRefused(t("pay.error.changed"));
+  const outputs = 1 + spec.more.length;
+  const short = shortWith(answer.short, amount, outputs, held, parts.length);
   // An order's own moves are the engine's to count: one an earlier payment made goes on, one refused since does not.
   const own = coming(made);
   // Whether a move went, the engine's list leaves open: known only of one this session saw through.
@@ -443,7 +454,7 @@ export async function runFunding(
   // The Dash the review counted on is not coming any more: Platform refused its move since.
   if (plan.credits === null && !onTheWay.has(who)) throw new PayFundingRefused(t("pay.error.changed"));
   let cost = 0;
-  if (plan.credits !== null && grantId !== null && BigInt(arriving(who, available)) < lacks(short)) {
+  if (plan.credits !== null && grantId !== null && !comingPays(held, parts, available, amount, outputs) && BigInt(arriving(who, available)) < lacks(short)) {
     const credits = plan.credits;
     if (!scanned) throw new ShieldedWaits();
     // The Dash wallet can spend less than the review saw, as after a rescan: the reviewed move would not pay.
