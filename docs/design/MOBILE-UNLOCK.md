@@ -310,13 +310,19 @@ shared `open_slot_b`, so there is one implementation.
   a recovery from a passphrase wallet that stops midway leaves that wallet a
   passphrase wallet.
 - A pending slot is deleted only when the vault write certainly did not
-  happen. A write that failed with a storage or I/O error may have renamed the
-  new vault into place before failing (the directory sync), so its slot stays
-  pending and the vault opens with it at the next launch. Until the network
+  happen. A create or a recovery that failed with a storage or I/O error may have
+  renamed the new vault into place before failing (the directory sync), so its slot
+  stays pending and the vault opens with it at the next launch. A change of the
+  passphrase tells the two apart (`Vault::persist_or_undo`): `storage` means that the
+  old file is on disk for certain, so the new slot goes and the old way opens the
+  wallet at once; `vault.change_unclear` means that either may be, so no slot goes and
+  the user is told to keep both. An old file that is back under its name without any
+  folder sync that held counts as unclear: a power cut can still bring the new one. Until the network
   is opened again, which reads the vault from disk, another create or
   recovery with the device lock is refused (`app.device_unlock_restart`, "close
   and reopen the app"), as its new pending entry would replace the one the
-  vault may now use. An
+  vault may now use. No refused slot is dropped until then either: the session goes
+  by the vault it holds, not by the file. An
   orphan secret costs nothing; a deleted one would brick the vault.
 - The store authenticates what it returns (AES-GCM), so a secret the vault
   refuses is the one stored, and either the vault's passphrase changed since
@@ -325,8 +331,8 @@ shared `open_slot_b`, so there is one implementation.
   change is refused without a write. Only the index's own slot can be marked
   (a recovery's previous slot is refused), and a device unlock, which holds
   the change lock from its read to its unlock, clears a mark the vault has
-  just disproved, but not in a session whose "Add a passphrase" failed in a
-  way that may have written the file: that session still holds the old
+  just disproved, but not in a session whose "Add a passphrase" may have
+  written the file (`vault.change_unclear`): that session still holds the old
   passphrase in memory, so the mark waits for the next one, and "Add a
   passphrase" and the device create and recovery are refused
   (`app.device_unlock_restart`) until then. A refused secret whose slot is marked

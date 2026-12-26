@@ -6781,7 +6781,7 @@ export type UtxoFilter = { includeLocked: boolean,
  */
 fullyMixedOnly: boolean, minConfirmations: number | null, };
 
-export type VaultCode = "vault.no_vault" | "vault.already_exists" | "vault.locked" | "vault.wrong_passphrase" | "vault.throttled" | "vault.passphrase_rejected" | "vault.not_encrypted" | "vault.already_encrypted" | "vault.grant_invalid" | "vault.grant_purpose_mismatch" | "vault.credential_required" | "vault.mixing_only" | "vault.no_secret" | "vault.quick_unlock_unavailable" | "vault.attestation_unsupported" | "vault.attestation_failed" | "vault.quick_unlock_limit_exceeded" | "vault.passphrase_stale" | "vault.not_empty" | "vault.recovery_mismatch" | "vault.wallet_secret_exists" | "vault.os_store_unavailable" | "vault.corrupt";
+export type VaultCode = "vault.no_vault" | "vault.already_exists" | "vault.locked" | "vault.wrong_passphrase" | "vault.throttled" | "vault.passphrase_rejected" | "vault.not_encrypted" | "vault.already_encrypted" | "vault.grant_invalid" | "vault.grant_purpose_mismatch" | "vault.credential_required" | "vault.mixing_only" | "vault.no_secret" | "vault.quick_unlock_unavailable" | "vault.attestation_unsupported" | "vault.attestation_failed" | "vault.quick_unlock_limit_exceeded" | "vault.passphrase_stale" | "vault.not_empty" | "vault.recovery_mismatch" | "vault.wallet_secret_exists" | "vault.os_store_unavailable" | "vault.corrupt" | "vault.change_unclear";
 
 /**
  * Outcome of `recoverWithMnemonic`.

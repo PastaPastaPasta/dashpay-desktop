@@ -620,6 +620,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     "showPhrase@mobile": "Show recovery phrase",
     backUpPhrase: "Back up your wallet",
     forgot: "Forgot passphrase?",
+    /** Encrypting failed, and the first passphrase may be in force all the same. */
+    encryptUnclear: "DashPay Desktop can't tell whether the wallet was encrypted. Keep the new passphrase. Close and reopen the app. If it asks for a passphrase, use the new one.",
     /** dash-qt `AskPassphraseDialog` after `encryptWallet`, then the lock that follows. */
     encryptedLocked: "Your wallet is encrypted and locked. Unlock it with the new passphrase.",
     /** `osKeyRetirementPending`: the passphrase is set, but deleting the data key from the OS

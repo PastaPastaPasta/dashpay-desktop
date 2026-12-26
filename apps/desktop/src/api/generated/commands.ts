@@ -7797,6 +7797,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "vault.wallet_secret_exists",
   "vault.os_store_unavailable",
   "vault.corrupt",
+  "vault.change_unclear",
   "signer.locked",
   "signer.path_not_allowed",
   "signer.key_mismatch",

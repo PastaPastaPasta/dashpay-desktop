@@ -1106,6 +1106,7 @@ export const HANDLERS: Handlers = {
     if (!world.phone?.protected) throw notDeviceProtected();
     if (world.phone.recoveryUnfinished) throw fail("app.device_unlock_recovery_unfinished", "finish restoring this wallet before changing its unlock method");
     if (newPassphrase === "") throw fail("vault.passphrase_rejected", "the passphrase is empty");
+    if (world.changeUnclear) throw fail("vault.change_unclear", "the vault may have changed");
     world.passphrase = newPassphrase;
     world.phone.protected = false;
     // Set a PIN (Security ▸ Advanced) moves a device-protected wallet to a PIN the same way.
@@ -1266,6 +1267,7 @@ export const HANDLERS: Handlers = {
     if (!credentialGrant(world, grantId)) throw fail("vault.grant_invalid", "grant invalid");
     if (newPassphrase === "") throw fail("vault.passphrase_rejected", "the passphrase is empty");
     useGrant(world, grantId);
+    if (world.changeUnclear) throw fail("vault.change_unclear", "the vault may have changed");
     world.passphrase = newPassphrase;
     world.lock = { ...world.lock, quickUnlockEnrolled: false, legacyQuickUnlock: false };
     endVaultEpoch(ctx, "passphraseChange");
@@ -1285,6 +1287,7 @@ export const HANDLERS: Handlers = {
     checkCredential(world, isPinCredential(oldPassphrase) ? { kind: "pin", pin: pinOf(oldPassphrase) } : { kind: "passphrase", passphrase: oldPassphrase }, []);
     if (newPassphrase === "") throw fail("vault.passphrase_rejected", "the passphrase is empty");
     if (isPinCredential(newPassphrase) && !isWellFormedPin(pinOf(newPassphrase))) throw fail("app.pin_rejected", "fixture: a PIN is six or four digits");
+    if (world.changeUnclear) throw fail("vault.change_unclear", "the vault may have changed");
     world.passphrase = newPassphrase;
     // PIN ⇄ passphrase (Security ▸ Advanced): the new credential says which the wallet is now; a
     // passphrase drops the PIN's biometric item.
