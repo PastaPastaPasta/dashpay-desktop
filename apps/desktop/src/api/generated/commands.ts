@@ -393,6 +393,9 @@ export const MAX_TXIDS = 256;
 /** Seconds without progress before the engine reports a sync stall. */
 export const ENGINE_STALL_SECS = 45;
 
+/** Seconds without progress before the check of the stored blocks counts as hanging. */
+export const CHECK_STUCK_SECS = 300;
+
 /**
  * How the app was launched: the self-test, the forced theme, and the
  * network `openNetwork` opens by default: the window's, which

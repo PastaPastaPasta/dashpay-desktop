@@ -7024,6 +7024,7 @@
   "shell.status.upToDate": "e557092859",
   "shell.sync.blocksRead": "4f81565ea3",
   "shell.sync.chainlock": "46680afc21",
+  "shell.sync.checkStuck": "710d26e4b6",
   "shell.sync.done": "16552c2580",
   "shell.sync.items.contacts": "a0354d63b4",
   "shell.sync.items.contactsPaused": "81ae2a568c",

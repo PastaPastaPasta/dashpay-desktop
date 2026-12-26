@@ -7024,6 +7024,7 @@
   "shell.status.upToDate": "最新",
   "shell.sync.blocksRead": "読込ブロック",
   "shell.sync.chainlock": "最新のChainLock済みブロック",
+  "shell.sync.checkStuck": "保存済みのブロックの確認が進まなくなりました。アプリを閉じて、もう一度開いてください。それでも解決しない場合は、この端末を再起動してください。",
   "shell.sync.done": "完了",
   "shell.sync.items.contacts": {"other":"連絡先を設定中（残り{count}人）"},
   "shell.sync.items.contactsPaused": {"other":"{count}人の連絡先の設定がまだ完了していません。数分後に再試行します。"},

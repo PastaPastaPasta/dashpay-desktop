@@ -1,7 +1,10 @@
 //! Keeps SPV going while it is wanted. A start that failed, a restart that
 //! failed and a sync loop that ended by itself would otherwise leave the
 //! balance as it was until the next launch. Being offline is none of these:
-//! dash-spv runs without peers and dials again by itself.
+//! dash-spv runs without peers and dials again by itself. Nor is a start that
+//! still looks through the stored chain data (`chain_gaps`): it is on its way
+//! up, however long that takes, and hosts are told for how long it has not
+//! moved ([`crate::sync::SyncSnapshot::seconds_since_progress`]).
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -86,6 +89,8 @@ impl NetworkSession {
             if !self.spv_is_down(manager) {
                 return Ok(());
             }
+            #[cfg(test)]
+            self.spv_revived.fetch_add(1, Ordering::SeqCst);
             tracing::warn!("SPV is down: starting it again");
             // The client of a sync loop that ended is still there.
             if manager.spv().is_started() {

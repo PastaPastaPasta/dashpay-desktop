@@ -7024,6 +7024,7 @@
   "shell.status.upToDate": "Aktuell",
   "shell.sync.blocksRead": "Gelesene Blöcke",
   "shell.sync.chainlock": "Neuester Block mit ChainLock",
+  "shell.sync.checkStuck": "Die Prüfung der gespeicherten Blöcke kommt nicht mehr voran. Schließe die App und öffne sie erneut. Wenn das nicht hilft, starte dieses Gerät neu.",
   "shell.sync.done": "Fertig",
   "shell.sync.items.contacts": {"one":"Kontakte werden eingerichtet (noch {count})","other":"Kontakte werden eingerichtet (noch {count})"},
   "shell.sync.items.contactsPaused": {"one":"{count} Kontakt ist noch nicht eingerichtet. Neuer Versuch in wenigen Minuten.","other":"{count} Kontakte sind noch nicht eingerichtet. Neuer Versuch in wenigen Minuten."},
