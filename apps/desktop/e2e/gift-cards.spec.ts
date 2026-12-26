@@ -923,7 +923,9 @@ test("Bitrefill multi-country guest checkout works in EUR and shows provider fee
 
   // How to use the card can be read before it is paid.
   await page.getByTestId("gift-buy-how").click();
-  await expect(page.getByTestId("gift-buy-how-sheet")).toContainText("amazon.de/einloesen");
+  const opened = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "gift_card_open_link").length);
+  await page.getByTestId("gift-buy-how-sheet").getByRole("link", { name: "amazon.de/einloesen" }).click();
+  await expect.poll(opened).toBe(1);
   await page.keyboard.press("Escape");
 
   // Select €25 — shows €26.25 total (+5% provider fee) and guest receipt email field.
@@ -950,7 +952,9 @@ test("Bitrefill multi-country guest checkout works in EUR and shows provider fee
   await expect(page.getByTestId("gift-barcode-qr")).toBeVisible();
   await expect(page.getByTestId("gift-redeem-switch")).toHaveCount(0);
   await page.getByTestId("gift-redeem-how").click();
-  await expect(page.getByTestId("gift-instructions")).toContainText("amazon.de/einloesen");
+  await page.getByTestId("gift-instructions").getByRole("link", { name: "amazon.de/einloesen" }).click();
+  await expect.poll(opened).toBe(2);
+  await expect(page.getByTestId("gift-instructions").getByRole("alert")).toHaveCount(0);
   await page.getByTestId("gift-instructions").getByRole("button", { name: "Close" }).first().click();
 
   // Unified My gift cards tab displays the EUR order cleanly.

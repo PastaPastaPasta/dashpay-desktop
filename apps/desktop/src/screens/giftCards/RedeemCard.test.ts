@@ -41,6 +41,7 @@ describe("a bought card at the till", () => {
     const parts = (text: string, links: string[]) => linkParts(text, links).map((p) => (p.link ? `[${p.text}]` : p.text));
     expect(parts("https://example.com/terms", ["https://example.com/terms"])).toEqual(["[https://example.com/terms]"]);
     expect(parts("Visit www.a.com, or www.a.com/help.", ["www.a.com", "www.a.com/help"])).toEqual(["Visit ", "[www.a.com]", ", or ", "[www.a.com/help]", "."]);
+    expect(parts("Visit www.a.com or mail help@www.a.com.", ["www.a.com"])).toEqual(["Visit ", "[www.a.com]", " or mail help@www.a.com."]);
     expect(parts("Show the code.", [])).toEqual(["Show the code."]);
   });
 

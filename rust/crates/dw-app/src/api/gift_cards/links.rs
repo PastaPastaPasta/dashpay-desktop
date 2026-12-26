@@ -42,6 +42,8 @@ fn strip_prefix_ci<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
 
 /// The longest address shown as a link; it also bounds the work on one start.
 const MAX_LINK: usize = 2_048;
+/// How far into a text links are looked for.
+const MAX_TEXT: usize = 20_000;
 
 fn has_scheme(text: &str) -> bool {
     strip_prefix_ci(text, "https://").or_else(|| strip_prefix_ci(text, "http://")).is_some()
@@ -76,7 +78,9 @@ fn link_at(text: &str) -> Option<&str> {
         return None;
     }
     let mut link = &head[..head.find(['<', '>', '"', '[', ']', '{', '}', '|', '\\', '^', '`']).unwrap_or(head.len())];
-    if link.len() == MAX_LINK {
+    // "/café" names another page than "/caf". A script without upper and lower case ends the address.
+    let goes_on = link.len() == head.len() && text[head.len()..].starts_with(|c: char| c.is_lowercase() || c.is_uppercase());
+    if link.len() == MAX_LINK || goes_on {
         return None;
     }
     let mut unopened = link.matches(')').count().saturating_sub(link.matches('(').count());
@@ -95,7 +99,7 @@ fn links_in(text: &str) -> Vec<&str> {
     let mut links = Vec::new();
     let mut from = 0;
     let mut before = None;
-    for (at, c) in text.char_indices() {
+    for (at, c) in text.char_indices().take(MAX_TEXT) {
         // A letter of another script may stand right before a scheme, as in Japanese, but not before a domain.
         let inside = |b: char| b.is_ascii_alphanumeric() || "/.@-_".contains(b) || (b.is_alphanumeric() && !has_scheme(&text[at..]));
         if at >= from
@@ -130,6 +134,7 @@ mod tests {
             ("at\u{202f}www.thredup.com\u{202f}and", vec!["www.thredup.com"]),
             ("https://example.co.jpにアクセス", vec!["https://example.co.jp"]),
             ("詳細はhttps://example.jp/a、münchen.de/x", vec!["https://example.jp/a"]),
+            ("https://example.com/café/redeem www.example.com/straße https://example.com/a?q=ñ", vec![]),
             ("mail help@www.example.com or xhttps://example.com", vec![]),
             ("www. or https:// or javascript:alert(1) or ftp://example.com", vec![]),
             ("https://name:secret@example.com https://127.0.0.1/ https://example.com:8443/ https://box.local/", vec![]),
@@ -146,6 +151,13 @@ mod tests {
             assert!(links_in(&text).is_empty());
         }
         assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn looks_only_so_far_and_cuts_no_address_there() {
+        let at = |start: usize| " ".repeat(start) + "https://example.com/terms";
+        assert_eq!(links_in(&at(MAX_TEXT - 1)), ["https://example.com/terms"]);
+        assert!(links_in(&at(MAX_TEXT)).is_empty());
     }
 
     #[test]
