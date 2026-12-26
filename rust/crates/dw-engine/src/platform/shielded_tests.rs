@@ -559,6 +559,12 @@ pub(crate) struct FakeShielded {
     pub(super) on_sync: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// What the next read of the notes to spend does before it answers.
     pub(super) on_sources: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// Run once as the next withdrawal is proved, before the hook is asked.
+    pub(super) on_proof: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// The same, once the withdrawal's artifact is written.
+    pub(super) on_artifact: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// The withdrawals refused after their artifact was written.
+    refused_written: AtomicU32,
     /// Run once at the next receive address issued, before it is answered.
     pub(super) on_receive_address: Mutex<Option<OnReceiveAddress>>,
     /// Runs as each read of all the notes begins.
@@ -855,6 +861,9 @@ impl Default for FakeShielded {
             no_keyset: AtomicBool::new(false),
             on_sync: Mutex::default(),
             on_sources: Mutex::default(),
+            on_proof: Mutex::default(),
+            on_artifact: Mutex::default(),
+            refused_written: AtomicU32::default(),
             on_receive_address: Mutex::default(),
             on_notes_read: Mutex::default(),
             on_refresh: Mutex::default(),
@@ -1094,11 +1103,13 @@ impl FakeShielded {
     }
 
     /// The hook's steps for the next withdrawal, as `EngineDispatch`
-    /// takes them: the payout's accept, then the artifact. A refusal is
+    /// takes them: the payout's accept, the artifact, the payment's rescan.
+    /// A refusal is
     /// the library's `ShieldedDispatchRefused`, nothing sent.
     async fn dispatch_withdrawal(&self) -> Result<(), SpendError> {
         let (session, wallet) = self.funder();
-        let n = self.spent.lock().unwrap().len() as u8;
+        let refused_written = self.refused_written.load(Ordering::SeqCst) as u8;
+        let n = self.spent.lock().unwrap().len() as u8 + refused_written;
         let st_hash = Self::st_hash(n);
         let kind = platform_wallet::wallet::shielded::ShieldedDispatchKind::Withdraw;
         let refused = |reason: String| {
@@ -1106,6 +1117,9 @@ impl FakeShielded {
                 reason,
             }))
         };
+        if let Some(hook) = self.on_proof.lock().unwrap().take() {
+            hook();
+        }
         let named = (session.accept_payout_spend(wallet, &kind, st_hash).await).map_err(refused)?;
         if self.drops_artifact.load(Ordering::SeqCst) {
             return Err(refused("the artifact was not written".into()));
@@ -1126,10 +1140,30 @@ impl FakeShielded {
             .record_shielded_artifact(wallet, artifact)
             .await
         {
-            Ok(true) => (session
-                .confirm_payout_dispatch(wallet, named, st_hash)
-                .await)
-                .map_err(refused),
+            Ok(true) => {
+                if let Some(hook) = self.on_artifact.lock().unwrap().take() {
+                    hook();
+                }
+                (session
+                    .confirm_payout_dispatch(wallet, named, st_hash)
+                    .await)
+                    .map_err(refused)?;
+                let Err(e) = super::payment_sync::hand_over(&session, wallet).await else {
+                    return Ok(());
+                };
+                self.refused_written.fetch_add(1, Ordering::SeqCst);
+                (session.leases)
+                    .settle_shielded_artifact(
+                        wallet,
+                        st_hash,
+                        dw_appdb::dispatch::ArtifactStatus::NotExecuted,
+                        Some(("not_executed", Some("refused"))),
+                        false,
+                    )
+                    .await
+                    .unwrap();
+                Err(refused(e))
+            }
             other => Err(refused(format!("the artifact was not written: {other:?}"))),
         }
     }

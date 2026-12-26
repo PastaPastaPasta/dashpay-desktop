@@ -921,6 +921,33 @@ fn a_refused_shielded_payment_leaves_its_invoice_payable() {
     assert_eq!((h.artifact(2), h.paid()), (None, None));
 }
 
+/// The hook asks for a rescan last of all, for the withdrawal a payment waits
+/// for alone: one that began since the move was let go refuses it unsent, and
+/// says why.
+#[test]
+fn the_hook_refuses_a_payments_withdrawal_once_a_rescan_began() {
+    use super::super::PaymentSync;
+    use super::super::payment_sync::MoveSlot;
+    let h = Hooked::new();
+    let (s, wallet) = (&h.f.session, h.f.wallet);
+    let withdrawal = |n: u8| h.staged_as(n, &[u64::from(n)], ShieldedDispatchKind::Withdraw);
+    let scanned = NetworkSession::SCANNED;
+    s.rescan_in_tests(wallet, PaymentSync::Ready);
+    let slot = MoveSlot::set(s, wallet, scanned);
+    assert_eq!(h.dispatch(withdrawal(1)), Ok(()));
+    assert_eq!(slot.refused(), None);
+    s.scan_height_in_tests(wallet, scanned - 600);
+    assert!(h.dispatch(withdrawal(2)).is_err());
+    assert_eq!(slot.refused(), Some(PaymentSync::Rescanning));
+    // Asked after the artifact was written: it stands as not executed, and no pass
+    // sends it.
+    assert_eq!(h.artifact(2).unwrap().status, ArtifactStatus::NotExecuted);
+    assert!(h.admit(0, 2, h.st_hash(2)).is_err());
+    drop(slot);
+
+    assert_eq!(h.dispatch(withdrawal(3)), Ok(()), "the user's own");
+}
+
 /// A binding whose transition this journal does not know (a wallet restored
 /// on another computer) counts as paid.
 #[test]

@@ -415,12 +415,12 @@ function revokeGrants(w: World) {
   w.grants = [];
 }
 
-/** `admit_move`: a payment's move to the Dash wallet is refused while the sync is not running, its grant unspent. A
- * purpose left unsaid is a payment's. */
+/** `admit_move`: a payment's move to the Dash wallet is refused while the sync is not running or the wallet is scanned
+ * again, its grant unspent. A purpose left unsaid is a payment's. */
 export function refuseUnsynced(world: World, purpose: MovePurposeName | null | undefined): void {
   const state = world.paymentSync ?? "ready";
   if (purpose === "own" || state === "ready") return;
-  throw fail("platform.sync_not_ready", "the sync is not running, so what this payment moves would not be seen", { kind: "reason", reason: state });
+  throw fail("platform.sync_not_ready", "the sync this payment waits for is not ready", { kind: "reason", reason: state });
 }
 
 /** `Vault::check_grant`: the unused grant `id` of `walletId` and of one of `kinds`, if a key

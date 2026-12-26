@@ -664,7 +664,7 @@ export interface Backend {
   cancelRescan(): Promise<boolean>;
   stopSpv(): Promise<null>;
   /** Whether a payment that waits for Dash on its way to the Dash wallet can start now. */
-  paymentSync?(): Promise<PaymentSyncName>;
+  paymentSync?(walletId: string): Promise<PaymentSyncName>;
   startSpv(): Promise<null>;
   /** Deletes the headers and filters; SPV must be stopped (`spv_running`). */
   resetChainData(): Promise<null>;

@@ -82,7 +82,8 @@ pub enum PlatformError {
     #[error("feature off: {feature}")]
     FeatureOff { feature: String },
     /// A payment that needs Dash moved to the Dash wallet first, while the
-    /// sync does not run: nothing moved, the grant is kept.
+    /// sync does not run or the wallet's rescan refuses the payment: nothing
+    /// moved. The grant is kept, unless the rescan began after it was redeemed.
     #[error("the sync this payment waits for is {}", state.as_str())]
     SyncNotReady { state: super::PaymentSync },
     /// `call` is `"DashPay.<method>"`, `"NetworkSession.<method>"` or the

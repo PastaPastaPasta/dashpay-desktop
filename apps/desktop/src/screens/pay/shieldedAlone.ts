@@ -169,7 +169,7 @@ async function moveAside(api: AloneApi, walletId: string, plan: FundingPlan, cre
     Object.assign(aside, { unknown, lost, duffs: went, until: Date.now() + ON_THE_WAY_MS });
     if (aside.holder === holder) aside.holder = null;
     await nameLost(api, walletId, [aside]);
-    if (!(await syncStopped(api))) throw new PayFundingRefused(lost, true);
+    if (!(await syncStopped(api, walletId))) throw new PayFundingRefused(lost, true);
     // A part went: the refusal says how much, and what is still in Shielded.
     throw new PayFundingRefused(unknown ? stoppedAfterMove(true) : withRestart(said(e)), true);
   } finally {
@@ -240,7 +240,7 @@ export async function runAlone(
           }
         }
       }
-      if (await syncStopped(api)) throw new PayFundingRefused(stoppedAfterMove(aside.unknown && aside.landed < aside.duffs), true);
+      if (await syncStopped(api, walletId)) throw new PayFundingRefused(stoppedAfterMove(aside.unknown && aside.landed < aside.duffs), true);
       if (Date.now() + ARRIVAL_POLL_MS >= end) throw new PayFundingRefused(`${t("giftCards.funding.late")} ${moved}`, true);
       await wait(ARRIVAL_POLL_MS);
     }

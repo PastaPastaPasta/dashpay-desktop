@@ -451,9 +451,11 @@ export async function runFunding(
   if (plan.credits !== null && grantId !== null && BigInt(arriving(who, first.short.available)) < lacks(first.short)) {
     const credits = plan.credits;
     if (!scanned) throw new ShieldedWaits();
+    // The Dash wallet can spend less than the review saw, as after a rescan: the reviewed move would not pay.
+    if (BigInt(arriving(who, first.short.available) + plan.arrives + FEE_ROOM) < lacks(first.short)) throw new PayFundingRefused(t("pay.error.changed"));
     if (purchase) {
       // Asked before anything is given up or moved for the order: the move itself is refused then too.
-      const sync = api.paymentSync ? await api.paymentSync().catch(() => null) : "ready";
+      const sync = api.paymentSync ? await api.paymentSync(walletId).catch(() => null) : "ready";
       const notReady = sync === null ? t("pay.sync.unread") : paymentSyncText(sync);
       if (notReady !== null) throw new PayFundingRefused(notReady);
       // Dash the review did not count on is in, as of a move an earlier version made for this card: all of
@@ -477,7 +479,7 @@ export async function runFunding(
       if (went === 0) throw new PayFundingRefused(said(e));
       const lost = !(e instanceof ShieldedMoveStopped);
       wentOut(went, first.short.available, lost);
-      if (!(await syncStopped(api))) throw new PayFundingRefused(`${said(e)} ${moved}`, true);
+      if (!(await syncStopped(api, walletId))) throw new PayFundingRefused(`${said(e)} ${moved}`, true);
       // A part went: the refusal says how much, and what is still in Shielded.
       throw new PayFundingRefused(lost ? stoppedAfterMove(true, purchase !== undefined) : withRestart(said(e)), true);
     } finally {
@@ -496,7 +498,7 @@ export async function runFunding(
     if ("paid" in now) return { estimate: now.paid, cost };
     // All of it is in and the Dash wallet is still short (a fee above the room moved for it): the next payment brings the rest.
     if (onTheWay.has(who) && arriving(who, now.short.available) === 0) throw new PayFundingRefused(t("pay.confirm.fundedAgain"), true);
-    if (await syncStopped(api)) throw new PayFundingRefused(stoppedAfterMove(onTheWay.get(who)?.unknown ?? true, purchase !== undefined), true);
+    if (await syncStopped(api, walletId)) throw new PayFundingRefused(stoppedAfterMove(onTheWay.get(who)?.unknown ?? true, purchase !== undefined), true);
     if (Date.now() + ARRIVAL_POLL_MS >= end) throw new PayFundingRefused(`${t("giftCards.funding.late")} ${moved}`, true);
     await wait(ARRIVAL_POLL_MS);
   }

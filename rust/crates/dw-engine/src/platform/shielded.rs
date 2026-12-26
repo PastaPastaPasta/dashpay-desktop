@@ -1153,8 +1153,8 @@ impl DashPay {
     /// `credits` in the transitions [`Self::shielded_move_quote`] quoted,
     /// under one `ShieldedSpend` lease begun from `grant`;
     /// `confirm_unrecorded` as for [`Self::shielded_send`]. `what` a move to
-    /// Core is for: a payment's starts only while the sync runs
-    /// ([`PlatformError::SyncNotReady`], the grant kept), and a gift card's is
+    /// Core is for: a payment's starts only while the sync runs and no rescan
+    /// does ([`PlatformError::SyncNotReady`], nothing moved), and a gift card's is
     /// kept with its order before it is sent, so a restart finds it
     /// ([`Self::purchase_moves`]). An order without a seller, an id or an
     /// amount, or of a move to Platform, is `invalid_argument`.

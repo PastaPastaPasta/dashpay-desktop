@@ -539,6 +539,18 @@ describe("funding a payment", () => {
     await expect(cut).rejects.toMatchObject({ text: "0.05 moved. 0.1 is still in Shielded. To start the sync again, restart the app.", moved: true });
   });
 
+  it("moves nothing where the Dash wallet turns out to hold less than the review saw, and the next review moves enough", async () => {
+    const a = api();
+    // Reviewed during a rescan: 0.09 of it had been spent already.
+    const reviewed = (await estimateFunded(a, WALLET_A, spec(), feeShort(9_000_000)))!.fundedBy!;
+    await expect(runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), reviewed, "g", Date.now(), said, noWait)).rejects.toMatchObject({ text: "The payment changed. Review it again.", moved: false });
+    expect(a.shieldedMove).not.toHaveBeenCalled();
+    const again = (await estimateFunded(a, WALLET_A, spec(), noCoins))!.fundedBy!;
+    const estimate = vi.fn<(s: DraftSpec) => Promise<TxEstimate>>().mockRejectedValueOnce(noCoins).mockResolvedValue(paid);
+    await expect(runFunding(a, WALLET_A, estimate, spec(), again, "g", Date.now() + 600_000, said, noWait)).resolves.toMatchObject({ estimate: paid });
+    expect(a.shieldedMove).toHaveBeenCalledOnce();
+  });
+
   it("waits on while the sync starts, checks its blocks, or can't be asked", async () => {
     const paymentSync = vi.fn<() => Promise<PaymentSyncName>>().mockResolvedValueOnce("starting").mockResolvedValueOnce("checking").mockRejectedValue(appError("internal"));
     const estimate = vi.fn<(s: DraftSpec) => Promise<TxEstimate>>().mockRejectedValueOnce(noCoins).mockRejectedValueOnce(noCoins).mockRejectedValueOnce(noCoins).mockRejectedValueOnce(noCoins).mockResolvedValue(paid);

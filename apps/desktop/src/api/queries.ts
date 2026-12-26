@@ -87,7 +87,7 @@ export const keys = {
   platformFundQuote: (walletId: string, amount: FundAmount) => ["platformFundQuote", walletId, amount] as const,
   // Under "dashpay" so the settle invalidation (events.ts) re-reads the unfinished locks.
   pendingPlatformFunds: (walletId: string) => ["dashpay", "pendingPlatformFunds", walletId] as const,
-  paymentSync: ["paymentSync"] as const,
+  paymentSync: (walletId: string) => ["paymentSync", walletId] as const,
   // Under "dashpay": a Platform or Shielded event re-reads the routes, whose step 1 they settle.
   sendRoutes: (walletId: string) => ["dashpay", "sendRoutes", walletId] as const,
   sendRoutesAll: ["dashpay", "sendRoutes"] as const,
@@ -476,13 +476,14 @@ export function useSendRoutes(walletId: string, watchMs?: number) {
 /** How often a view that waits for the sync asks whether a payment can start. */
 export const PAYMENT_SYNC_POLL_MS = 1_000;
 
-/** Whether a payment that waits for Dash on its way can start, read while `active`: its changes come with no event. */
-export function usePaymentSync(active: boolean) {
+/** Whether a payment of `walletId` that waits for Dash on its way can start, read while `active`: its changes come with
+ * no event. */
+export function usePaymentSync(walletId: string, active: boolean) {
   const b = useBackend();
   return useQuery({
-    queryKey: keys.paymentSync,
+    queryKey: keys.paymentSync(walletId),
     enabled: active && b.paymentSync !== undefined,
-    queryFn: () => b.paymentSync!(),
+    queryFn: () => b.paymentSync!(walletId),
     retry: false,
     staleTime: 0,
     gcTime: 0,

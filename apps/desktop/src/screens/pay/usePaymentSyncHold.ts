@@ -17,11 +17,11 @@ export interface SyncHold {
 }
 const FREE: SyncHold = { held: false, text: null };
 
-/** What holds a payment that waits for Dash (`waits`) in its review: it goes only once the wallet answered that it syncs.
+/** What holds a payment of `walletId` that waits for Dash (`waits`) in its review: it goes only once the wallet answered that it syncs.
  * Nothing is approved or moved meanwhile, and the review closes as ever. */
-export function usePaymentSyncHold(waits: boolean): SyncHold {
+export function usePaymentSyncHold(walletId: string, waits: boolean): SyncHold {
   const asks = useBackend().paymentSync !== undefined;
-  const { data: state, isError, errorUpdateCount } = usePaymentSync(waits);
+  const { data: state, isError, errorUpdateCount } = usePaymentSync(walletId, waits);
   // Each new try takes the last one's error back until there was an answer: it stays failed until then.
   const failed = isError || (state === undefined && errorUpdateCount > 0);
   const starting = waits && state === "starting";

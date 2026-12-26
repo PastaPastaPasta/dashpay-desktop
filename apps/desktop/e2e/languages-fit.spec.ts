@@ -26,7 +26,7 @@ const stuckAdd = (state: "recorded" | "stopped" | "uncounted", then?: (page: Pag
 });
 
 /** Send's review of a payment from Shielded to a Dash address, the sync in `state`; `after`: it stops once the Dash moved. */
-const paySync = (state: "checking" | "stopped" | "unread" | "after" | "arrived"): State => ({
+const paySync = (state: "checking" | "stopped" | "unread" | "rescanInterrupted" | "rescanFirst" | "after" | "arrived"): State => ({
   scenario: "funded",
   extra: state === "after" || state === "arrived" ? "" : `&paymentSync=${state}`,
   go: async (page) => {
@@ -82,6 +82,8 @@ const STATES: Record<string, State> = {
   "repair-coins-uncounted": stuckAdd("uncounted"),
   "sheet-pay-sync-checking": paySync("checking"),
   "sheet-pay-sync-stopped": paySync("stopped"),
+  "sheet-pay-sync-rescan-interrupted": paySync("rescanInterrupted"),
+  "sheet-pay-sync-rescan-first": paySync("rescanFirst"),
   "sheet-pay-sync-unread": paySync("unread"),
   "sheet-pay-sync-after": paySync("after"),
   "sheet-pay-sync-arrived": paySync("arrived"),

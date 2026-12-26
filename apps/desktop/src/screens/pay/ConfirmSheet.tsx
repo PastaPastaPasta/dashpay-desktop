@@ -325,7 +325,7 @@ export function ConfirmSheet({
   // A payment another balance funds first also spends what that move takes.
   const funding = useMemo(() => draft.funding?.(estimate, spec) ?? null, [draft, estimate, spec]);
   // Dash still on its way pays this one: nothing sees it land while the sync is not running.
-  const { held: syncHeld, text: syncHold } = usePaymentSyncHold(funding !== null);
+  const { held: syncHeld, text: syncHold } = usePaymentSyncHold(walletId, funding !== null);
   // The payment's own part of the total: the move's cost is the other balance's, under the move's grant.
   const payTotal = total - (funding?.cost ?? 0);
   const coveredAmount = direct ? acceptAndPayValue(0, direct.grant) : funding?.grant ? acceptAndPayValue(payTotal, funding.grant) : !contact?.acceptsToo ? total : acceptQuote.isSuccess ? acceptAndPayValue(total, acceptQuote.data) : Number.MAX_SAFE_INTEGER;

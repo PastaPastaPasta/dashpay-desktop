@@ -202,7 +202,7 @@ Every call's status today: **stub**, except §2.10, BL-153's `status` (§2.1), D
 | `status()` | sync | The banner state (F1) shared by the Home card, the chip and the Contacts empty state: `NoIdentity{reason}`, `Registering{draft}`, `ContestPending{identity, label, ends_at}`, `Ready{main}`, `StartupIncomplete{startup}`. Reads memory and app.sqlite only, never Platform, so it answers offline; the rules are item 49. `StartupIncomplete` only while no identity is on file. Changes are signalled as `Platform{Startup}` (bring-up, `set_main_identity`), `Platform{Registration}`, `Platform{Identities}`, `Platform{Names}`; `WaitingForSync` ends with sync, which has its own events. **Implemented (BL-153).** | `PlatformError` |
 | `sync_status()` | sync | Tools ▸ Information's DashPay card (F23): startup status, last pass, pending contact crypto, loops, quorum source, `platform_enabled` and `addresses` (the wallet's last Platform-address pass, `AddressSync`). **works** (E0-10b): `last_pass` is `None` until sync passes report one. | `PlatformError` |
 | `NetworkSession.protocol_compatibility()` | sync | Platform protocol compatibility of the open network (1.0 C2): `ProtocolCompatibility{network_version, supported_version}`. `supported_version` is `PlatformVersion::latest().protocol_version` (highest version this build knows); `network_version` is the highest active version proved on this session under SPV-verified quorum keys only (`ExtendedEpochInfo::fetch_current`'s unclamped epoch version, when every quorum key its proofs used was SPV-verified; #855): a version proved under a key the trusted service served (Degraded mode), or ratcheted by another response's metadata, is logged and never reported, so it neither shows the upgrade notice nor makes a pre-check refusal `credits.rules_unsupported`. `None` before such a read has answered or with `no_platform`. Refreshed in the background when the Platform loops start and every 60 s while SPV runs, and whenever `refresh_protocol_version` runs (invitations, shielded pool, platform fund); never blocks any action (`refresh_protocol_version` stays clamped at `<= supported_version`). Signalled on each loaded wallet's `Platform{Startup}` when `network_version` advances. **Implemented (1.0 C2).** | `PlatformError` |
-| `NetworkSession.payment_sync()` | sync | Whether a payment that waits for Dash on its way can start now (§7 item 117): `PaymentSync` `Ready`, `Starting`, `Checking` or `Stopped`. An in-memory read, with no event: a host asks while a review waits for it. | `EngineError` |
+| `NetworkSession.payment_sync(wallet)` | async | Whether a payment of the wallet that waits for Dash on its way can start now (§7 item 117): `PaymentSync` `Ready`, `Starting`, `Checking`, `Stopped`, `Rescanning`, `RescanInterrupted` or `RescanFirst`. It comes with no event: a host asks while a review waits for it. | `EngineError` |
 | `sync_now()` | async | Runs one DashPay pass now and reports it. | `PlatformError` |
 | `identities()` | sync | The wallet's identities by index: names (the library's order), main name, credit balance (`None` = unknown) with `balance_as_of` (the Platform block time, ms, of the balance shown, once a refresh read it) and `balance_stale` (it may be behind: spent by a write since its refresh, or neither refreshed by this process nor stored by Platform in the last ten minutes; the engine refreshes it in the background and sends `Platform{Identities}` when the flag may have changed, §7 item 44), and its `credit_level` against the cost table (`None` while the balance is unknown; DP1-06), whether the DashPay keys 4–5 exist, profile. `is_main` marks the `dp_main_identity` choice while the wallet still has that identity, else the lowest index. `names` and `main_name` are as `main_name(identity)` (§2.3) has them: names the identity owns by Platform's evidence (not a label in a contest or one whose write may be in flight), and its pick while owned, else the temporary or won contested name, else the name acquired first; `None` while it owns none. Read from the library's memory, or the last snapshot while a sync pass writes it; which names show comes from the app database's main-name rows, read in one statement on each call (a failed read fails the call), never from a cache. From the live list, a label whose write may be in flight or that Platform refused is hidden. From the older snapshot, `names` is empty, `main_name` is `None` and `names_updating` is `true` (show "updating", not "no name"); the other fields still come from it. `names_updating` is `false` on a live read. `names_check` (item 51) is `Pending` or `Failed` while `main_name` is `None` and Platform has not said this session that the identity owns no name: it may still own one. **Implemented (DP1-05).** | `PlatformError` |
 | `set_main_identity(identity)` | async | Writes `dp_main_identity`; one of the wallet's identities, else `identity.not_found`. Signalled `Platform{Identities}` and `Platform{Startup}` (the list's `is_main`, `status`'s main; DP6-01). **Implemented (DP1-05).** | `PlatformError` (`identity.not_found`) |
@@ -2571,13 +2571,17 @@ pub enum PaymentSync {
     Starting,
     Checking,
     Stopped,
+    Rescanning,
+    RescanInterrupted,
+    RescanFirst,
 }
 impl PaymentSync {
     pub fn as_str(self) -> &'static str;
 }
 impl NetworkSession {
-    pub fn payment_sync(&self) -> Result<PaymentSync, EngineError>;
+    pub async fn payment_sync(&self, wallet: WalletId) -> Result<PaymentSync, EngineError>;
 }
+impl Drop for MoveSlot<'_>;
 // src/platform/payments.rs
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PaymentLock {
@@ -6404,14 +6408,19 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     follow. `unshield_to_core` and `move_to_core` take a `MovePurpose`, `shielded_move` to the Dash wallet a `MoveFor`,
     whose `Purchase` (a gift card order's, #2688) is a payment too: its order is linked only after that answer. For
     `Payment` each is `platform.sync_not_ready{state}` unless SPV runs, with or without peers, and dash-spv's own loop
-    with it: that can fail while its client stays started (`stopped`; Home shows it too). That is asked at once
+    with it: that can fail while its client stays started (`stopped`; Home shows it too). Nor may a rescan refuse the
+    wallet's own spends (`replay_guard`, the rule every spend has). That is asked at once
     and again as the grant is redeemed: the grant is kept, nothing is recorded, proved or signed. A move of several
-    transitions is asked with its first one alone and then runs to its end, as the user's own would. From the second
+    transitions is asked with its first one alone and then runs to its end, as the user's own would. The rescan is
+    asked a third time right before that transition leaves (from Shielded: by the dispatch hook, once it is proved):
+    one that began since then refuses it too. Nothing is sent, though the grant is spent; Activity keeps a move from
+    Shielded as refused, as any spend its hook refuses. From the second
     answer until the grant is redeemed nothing stops SPV (`platform.lifecycle`, held for the redeeming alone, never
     for the proof or the broadcast); that check never waits for the guard, and a guard someone holds reads as
     `starting`, or as `checking` while a restart looks through the stored blocks. `Own`, the user's own move and the
     finish of an open one, asks nothing: it may go while the sync is off, and the wallet shows it once the sync
     runs again. A host that leaves the purpose out means `Payment`.
-    `NetworkSession.payment_sync()` says the state before anything is approved: `ready`, `starting`, `checking` (it
-    starts, or starts again, and looks through the stored blocks first, which can take minutes) or `stopped`
-    (nothing starts it).
+    `NetworkSession.payment_sync(wallet)` says the state before anything is approved: `ready`, `starting`, `checking` (it
+    starts, or starts again, and looks through the stored blocks first, which can take minutes), `stopped` (nothing
+    starts it), `rescanning` (the wallet is scanned again, which can take hours), `rescanInterrupted` (the user stopped
+    that part way) or `rescanFirst` (coins a chain reorganization gave back are held until a rescan).

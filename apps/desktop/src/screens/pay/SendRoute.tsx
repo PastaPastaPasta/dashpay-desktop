@@ -176,7 +176,7 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
   const paidEarly = starting && !started ? paidIn(routes.data) : undefined;
   const route = started ? (routes.data?.find((r) => r.id === started.id) ?? started) : (paidEarly ?? null);
   // Step 1 pays the Dash wallet: with the sync off, nothing sees it land and step 2 never runs.
-  const { held: syncHeld, text: syncHold } = usePaymentSyncHold(quote.source !== "core" && result === null && !launching && route === null);
+  const { held: syncHeld, text: syncHold } = usePaymentSyncHold(walletId, quote.source !== "core" && result === null && !launching && route === null);
   // The engine's refusal for the sync is the hold's to say while there is one, and over once the hold went.
   const held = useRef(false);
   useEffect(() => {
@@ -184,7 +184,7 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
     held.current = syncHeld;
   }, [flow, syncHeld]);
   const holdId = useId();
-  const syncOff = usePaymentSync(!!route && routeWaitsForSync(route)).data === "stopped";
+  const syncOff = usePaymentSync(walletId, !!route && routeWaitsForSync(route)).data === "stopped";
   const { refetch: rereadRoutes } = routes;
   useEffect(() => {
     if (syncOff) void rereadRoutes();

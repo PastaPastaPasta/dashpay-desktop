@@ -1,9 +1,12 @@
 // A payment that waits for Dash on its way to the Dash wallet (moved for it, or by an earlier payment) needs the
-// sync: the engine refuses its move while the sync is not running. This says so before anything is approved.
+// sync, and a wallet that is not being scanned again: the engine refuses its move otherwise. This says so before
+// anything is approved.
 
 import type { Backend } from "../../api/backend";
 import { isAppError } from "../../api/backend";
 import type { PaymentSyncName } from "../../api/generated/types";
+import { RESCAN_TEXT } from "../../app/rescan";
+import { RESCAN_HOLD_TEXT } from "../../app/rescanHold";
 import { t } from "../../i18n";
 
 /** `said` of a sync that stopped, then how to get it going again. */
@@ -25,16 +28,24 @@ export function paymentSyncText(state: PaymentSyncName, late = false): string | 
       return t("pay.sync.checking");
     case "stopped":
       return withRestart(t("pay.sync.stopped"));
+    case "rescanning":
+      return t("errors.stillSyncing");
+    case "rescanInterrupted":
+      return RESCAN_TEXT.interrupted;
+    case "rescanFirst":
+      return RESCAN_HOLD_TEXT.text;
   }
 }
+
+const WAITS: Record<Exclude<PaymentSyncName, "ready">, true> = { starting: true, checking: true, stopped: true, rescanning: true, rescanInterrupted: true, rescanFirst: true };
 
 /** The engine's refusal of a payment's move (`platform.sync_not_ready`) in words; `null` for another error. */
 export function syncRefusalText(e: unknown): string | null {
   if (!isAppError(e) || e.code !== "platform.sync_not_ready") return null;
   const reason = e.data?.kind === "reason" ? e.data.reason : "";
-  return paymentSyncText(reason === "stopped" || reason === "checking" ? reason : "starting");
+  return paymentSyncText(Object.hasOwn(WAITS, reason) ? (reason as keyof typeof WAITS) : "starting");
 }
 
 /** Whether the sync is off for good while a payment waits for its Dash: nothing brings that Dash into view now. An
  * unread state is no answer. */
-export const syncStopped = async (api: Pick<Backend, "paymentSync">): Promise<boolean> => (await api.paymentSync?.().catch(() => null)) === "stopped";
+export const syncStopped = async (api: Pick<Backend, "paymentSync">, walletId: string): Promise<boolean> => (await api.paymentSync?.(walletId).catch(() => null)) === "stopped";

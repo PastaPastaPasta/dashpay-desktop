@@ -374,6 +374,13 @@ function rescanHeld(world: World): undefined {
   return undefined;
 }
 
+/** `replay_guard`: the wallet signs no payment while it is scanned again, or has to be. */
+function refuseRescan({ paymentSync }: World): void {
+  if (paymentSync === "rescanning") throw fail("rescan_in_progress", "a rescan is in progress");
+  if (paymentSync === "rescanInterrupted") throw fail("rescan_interrupted", "a rescan was interrupted");
+  if (paymentSync === "rescanFirst") throw fail("tx_action_refused", "a rescan has to run first", { kind: "txAction", refusal: "rescanFirst", walletId: null });
+}
+
 /** Confirmed or InstantSend-locked: what the fixture marks `spendable` from the start. */
 const isTrusted = (u: Utxo) => u.confirmations > 0 || u.instantLocked;
 
@@ -1019,6 +1026,7 @@ export function sendHandlers({ wallet, paymentGrant, useGrant, checkContact, cha
       // Create Unsigned work (dw-engine `prepare_inner`).
       if (w.summary.watchOnly) throw fail("send.watch_only", "the wallet has no keys");
       if (d.contact) checkContact(world, d.walletId, d.contact, "prepare");
+      refuseRescan(world);
       const built = build(world, w, d);
       const h = world.send.handles + 1;
       const recipient = d.recipients[0];
