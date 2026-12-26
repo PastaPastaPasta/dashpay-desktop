@@ -227,6 +227,17 @@ pub(crate) struct SyncOwner {
     show: Box<dyn Fn(&Shown) + Send + Sync>,
 }
 
+/// Runs `task` again each time it panics, after a moment.
+pub(crate) async fn for_good<T>(mut task: impl FnMut() -> T)
+where
+    T: Future<Output = ()> + Send + 'static,
+{
+    while tokio::spawn(task()).await.is_err_and(|e| e.is_panic()) {
+        tracing::error!("a task that keeps the sync going panicked");
+        tokio::time::sleep(RETRY).await;
+    }
+}
+
 fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
     of.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -576,8 +587,13 @@ impl SyncOwner {
         lock(&self.wanted).shown.clone()
     }
 
-    /// The worker. There is one, for as long as the app runs.
+    /// The worker. There is one, for as long as the app runs: one that panics is
+    /// followed by the next.
     pub(crate) async fn work(self: Arc<Self>) {
+        for_good(|| Arc::clone(&self).follow()).await;
+    }
+
+    async fn follow(self: Arc<Self>) {
         loop {
             match self.compare().await {
                 Some(pause) => {

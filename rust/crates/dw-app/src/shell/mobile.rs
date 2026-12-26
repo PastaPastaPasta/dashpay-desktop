@@ -117,8 +117,13 @@ pub fn run() {
                         handle.clone(),
                     )));
             }
-            tauri::async_runtime::spawn(watch_connection(handle.clone()));
-            tauri::async_runtime::spawn(keep_screen(handle.clone()));
+            let (looks, keeps) = (handle.clone(), handle.clone());
+            tauri::async_runtime::spawn(crate::sync_owner::for_good(move || {
+                watch_connection(looks.clone())
+            }));
+            tauri::async_runtime::spawn(crate::sync_owner::for_good(move || {
+                keep_screen(keeps.clone())
+            }));
             #[cfg(target_os = "ios")]
             super::ios::install(handle);
         }

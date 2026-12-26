@@ -14,6 +14,8 @@ struct Fake {
     kept: AtomicU32,
     /// A stop waits until this has a permit.
     stops: tokio::sync::Semaphore,
+    /// Starts that panic.
+    panics: AtomicU32,
     /// Payments let in between a look and the hold after it.
     late: AtomicU32,
     /// What a payment is told ([`Chain::held`]).
@@ -54,6 +56,7 @@ impl Chain for Fake {
             self.held_at_start.store(self.held.load(SeqCst), SeqCst);
             lock(&self.calls).push("start");
             tokio::task::yield_now().await;
+            assert!(!spend(&self.panics), "a start that panics");
             if spend(&self.refused) {
                 return Err(err());
             }
@@ -125,6 +128,7 @@ fn fake(network: &str, wallets: &[&str]) -> Arc<Fake> {
         dies: AtomicU32::new(0),
         kept: AtomicU32::new(0),
         stops: tokio::sync::Semaphore::new(1),
+        panics: AtomicU32::new(0),
         late: AtomicU32::new(0),
         held: Default::default(),
         held_at_start: Default::default(),
@@ -504,6 +508,24 @@ async fn a_start_that_fails_is_tried_again_by_a_phone_with_a_growing_pause() {
     rig.rest().await;
     assert_eq!(chain.calls(), ["start"]);
     assert!(chain.on());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_panic_leaves_nobody_without_a_worker() {
+    let rig = Rig::phone();
+    rig.owner.looked(true, true);
+    rig.owner.ask(NET);
+    let chain = fake(NET, &["a"]);
+    chain.panics.store(1, SeqCst);
+    rig.open(&chain);
+    rig.rest().await;
+    assert!(!chain.on());
+    tokio::time::sleep(RETRY * 2).await;
+    assert!(chain.on());
+    rig.owner.answer(NET, Choice::Wait, None).unwrap();
+    rig.charged();
+    rig.rest().await;
+    assert!(!chain.on() && rig.owner.shown().waits);
 }
 
 #[tokio::test(start_paused = true)]
