@@ -897,9 +897,19 @@ jobs:
           export XDG_CACHE_HOME="$RUNNER_TEMP/tauri-release-cache"
           ci/github/tauri-appimage-tools.sh >> "$GITHUB_ENV"
           echo "XDG_CACHE_HOME=$XDG_CACHE_HOME" >> "$GITHUB_ENV"
+      # Compiling dw-app is the job's memory peak: over 15 GiB with four jobs, and runners of 16 GiB died in it. With
+      # two, as in the Android job, it takes 14; the swap is the margin.
+      - name: 16 GiB of swap, a margin for compiling dw-app
+        run: |
+          sudo fallocate -l 16G /dw-swap
+          sudo chmod 600 /dw-swap
+          sudo mkswap /dw-swap
+          sudo swapon /dw-swap
+          free -h
       - name: pnpm tauri build (appimage, deb)
         working-directory: apps/desktop
         env:
+          CARGO_BUILD_JOBS: "2"
           DW_BUILD_VERSION: ${{ env.VERSION }}
           DW_ENABLE_UPDATER: ${{ needs.decide.outputs.signed_stable == 'true' && '1' || '0' }}
           DW_RC_UPDATER: ${{ needs.decide.outputs.rc_feed == 'true' && '1' || '0' }}
