@@ -465,9 +465,7 @@ impl SqliteWallet {
             .keys
             .iter()
             .find(|k| k.descriptor_id == record.id)
-            .ok_or_else(|| {
-                WalletDatError::Unsupported("watch-only descriptor wallet (no private key)".into())
-            })?;
+            .ok_or(WalletDatError::NoHdChain)?;
         let master = if key.encrypted {
             let pw = passphrase.ok_or(WalletDatError::PassphraseRequired)?;
             Some(self.master_key(pw, key)?)

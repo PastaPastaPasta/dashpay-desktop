@@ -298,15 +298,8 @@ pub fn inspect_wallet_file(path: &Path) -> Result<WalletFileKind, EngineError> {
                 },
                 // Legacy records in a SQLite file (`createfromdump
                 // -format=sqlite`) are refused as the import refuses them.
-                Err(
-                    e @ (WalletDatError::RangeTooLarge
-                    | WalletDatError::ExtraHdAccount(_)
-                    | WalletDatError::NotFlushed(_)
-                    | WalletDatError::Corrupt(_)),
-                ) => {
-                    return Err(walletdat_failure(e));
-                }
-                _ => WalletFileKind::Unknown,
+                Err(WalletDatError::Unsupported(_)) => WalletFileKind::Unknown,
+                Err(e) => return Err(walletdat_failure(e)),
             });
         }
         Some(Container::BerkeleyDb) => {
@@ -2401,6 +2394,15 @@ mod tests {
         assert!(matches!(
             inspect_wallet_file(&testdata("compat")),
             Err(EngineError::Compat(CompatFailure::FileUnreadable(_)))
+        ));
+
+        let dir = dw_testutil::private_tempdir();
+        let sqlite = dir.path().join("wallet.dat");
+        std::fs::copy(testdata("compat/walletdat/desc_plain.dat"), &sqlite).unwrap();
+        std::fs::write(dir.path().join("wallet.dat-wal"), [1u8]).unwrap();
+        assert!(matches!(
+            inspect_wallet_file(&sqlite),
+            Err(EngineError::Compat(CompatFailure::NotFlushed(_)))
         ));
     }
 

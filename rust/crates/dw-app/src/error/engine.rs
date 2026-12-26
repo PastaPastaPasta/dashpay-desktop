@@ -6,6 +6,7 @@
 use dw_engine::EngineError;
 use dw_vault::VaultError;
 
+use super::nested::CompatCode;
 use super::{AppError, ErrorData, codes};
 
 codes! {
@@ -216,6 +217,11 @@ impl From<EngineError> for AppError {
             ),
             E::Spv(_) => (EngineCode::Spv.into(), None),
             E::Io(_) => (EngineCode::Io.into(), None),
+            E::NotImplemented(call)
+                if call.starts_with("import_wallet_dat.") || call == "import_key_material.xprv" =>
+            {
+                (CompatCode::NoHdChain.into(), None)
+            }
             E::NotImplemented(call) => (
                 EngineCode::NotImplemented.into(),
                 Some(ErrorData::Call { call }),
@@ -713,5 +719,19 @@ mod tests {
                 "retryLater": false,
             })
         );
+    }
+
+    #[test]
+    fn unsupported_core_key_imports_keep_actionable_compatibility_guidance() {
+        for call in [
+            "import_wallet_dat.xprv",
+            "import_wallet_dat.seed_length.32",
+            "import_key_material.xprv",
+        ] {
+            let error = AppError::from(EngineError::NotImplemented(call.into()));
+            assert_eq!(error.code_str(), "compat.no_hd_chain");
+        }
+        let other = AppError::from(EngineError::NotImplemented("some_other_call".into()));
+        assert_eq!(other.code_str(), "not_implemented");
     }
 }
