@@ -4353,9 +4353,10 @@ export type PsbtStatus = "missingInputInfo" | "needsSignatures" | "complete";
 export type PublishStateName = "local" | "published" | "deferredUntilTwoContacts";
 
 /**
- * The gift card payment a move from Shielded to the Dash wallet is made
- * for: the order `order` of the seller `provider`, and what its invoice
- * asks for.
+ * The payment a move from Shielded to the Dash wallet is made for: the
+ * order `order` of the gift card seller `provider`, and what its invoice
+ * asks for. A payment with no order of its own (a swap's deposit, a
+ * merchant's request) goes by one name for all of the wallet's.
  */
 export type PurchaseIntent = { provider: string, order: string, duffs: number, };
 
