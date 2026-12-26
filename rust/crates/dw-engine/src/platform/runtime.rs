@@ -392,6 +392,10 @@ pub(crate) struct PlatformRuntime {
     /// (`incoming::PurchaseSlot`).
     pub(crate) purchase_intents:
         std::sync::Mutex<std::collections::HashMap<WalletId, super::incoming::PurchaseLink>>,
+    /// Each wallet's withdrawal about to sign that a payment waits for
+    /// (`payment_sync::MoveSlot`).
+    pub(crate) move_intents:
+        std::sync::Mutex<std::collections::HashMap<WalletId, super::payment_sync::MoveIntent>>,
     /// Each wallet's Shielded-funded registration create about to sign
     /// (`registration_shielded::CreateIntent`).
     pub(crate) registration_intents: std::sync::Mutex<
@@ -821,6 +825,7 @@ impl PlatformRuntime {
             unshield_intents: std::sync::Mutex::default(),
             invoice_intents: std::sync::Mutex::default(),
             purchase_intents: std::sync::Mutex::default(),
+            move_intents: std::sync::Mutex::default(),
             shielded_dispatching: std::sync::Mutex::default(),
             registration_intents: std::sync::Mutex::default(),
             #[cfg(test)]

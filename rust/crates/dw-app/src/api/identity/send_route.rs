@@ -526,7 +526,7 @@ pub(crate) async fn start(
         }
         Ok(None) => Ok(()),
         Err(e) => {
-            // Refused before anything was signed: no evidence is needed that nothing moved.
+            // Refused before anything left the wallet: no evidence is needed that nothing moved.
             if e.code == ErrorCode::Platform(PlatformCode::SyncNotReady) {
                 let code = PlatformCode::SyncNotReady.as_str().into();
                 let noted = session.route_note_step1(wallet, &id, RouteStep1::Refused { code });

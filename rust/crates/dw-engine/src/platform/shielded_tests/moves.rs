@@ -2105,39 +2105,16 @@ fn a_fee_read_failing_after_a_transition_went_reports_what_moved() {
 /// the rest is not counted twice against it.
 #[test]
 fn a_window_moves_unused_remainder_is_not_charged_twice() {
-    const PASS: &[u8] = b"window passphrase";
     let fx = Fixture::new(0);
     let small: Vec<ShieldedNote> = (10..16)
         .map(|n| note(n, DASH / 20))
         .chain((16..19).map(|n| note(n, DASH / 40)))
         .collect();
     let lib = wallet_of(small);
-    fx.engine
-        .block_on(fx.s.vault_op(|v| {
-            let change = v.authorize(
-                dw_vault::GrantPurpose::ChangeCredential,
-                None,
-                dw_vault::Credential::None,
-            )?;
-            v.encrypt(PASS, &change.id)?;
-            v.unlock(PASS, dw_vault::UnlockScope::Full)?;
-            v.set_signing_window_allowed(&v.vault_id().unwrap(), true);
-            Ok::<_, dw_vault::VaultError>(())
-        }))
-        .unwrap();
-    let vault = fx.s.vault.clone();
-    let full = vault.signing_window_remaining().unwrap();
+    let (vault, full) = fx.open_window();
     let total = 6 * (DASH / 20) + 3 * (DASH / 40);
     let all = total - wfee(6) - wfee(3);
-    let window_grant = |credits: u64| {
-        let purpose = dw_vault::GrantPurpose::PlatformOp {
-            max_duffs: 0,
-            max_credits: credits,
-        };
-        (vault.authorize(purpose, Some(&fx.wallet.0), dw_vault::Credential::None))
-            .unwrap()
-            .id
-    };
+    let window_grant = |credits| fx.window_grant(credits);
     let duffs = |credits: u64| credits.div_ceil(1000);
     *lib.fail_at.lock().unwrap() = Some((1, PlatformWalletError::ShieldedBuildError("x".into())));
     let got = start(&fx, &lib, To::Core, all, &window_grant(total)).unwrap();
@@ -4322,48 +4299,144 @@ fn a_payments_move_under_way_is_not_cut_by_a_sync_that_stops() {
 fn the_sync_cannot_stop_while_a_payments_grant_is_redeemed() {
     use crate::platform::flows::RevokeCause;
     use crate::platform::lease::lock::Scope;
-    let held_while_redeeming = || {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    sync_is(&fx, crate::SpvState::Running);
+    let (wallet, grant) = (fx.wallet, fx.grant(DASH));
+    let lock = fx.s.leases.freeze(RevokeCause::Lock, Scope::All, true);
+    run(&fx, &lib, move |s, lib| async move {
+        let paying = Arc::clone(&s);
+        let task = tokio::spawn(async move {
+            let ask = (false, crate::platform::MovePurpose::Payment);
+            let to = (To::Core, None);
+            (moves::start(&paying, wallet, &*lib, to, DASH / 2, &grant, ask).await).map(drop)
+        });
+        s.redeeming_in_tests().await;
+        assert!(!task.is_finished(), "the lock holds the redeeming");
+        drop(lock);
+        let _ = task.await.unwrap();
+    });
+    assert!(fx.s.platform.lifecycle.try_lock().is_ok(), "let go again");
+}
+
+/// The wallet's withdrawals ask the dispatch hook, as the library's do.
+fn hooked_wallet_of(fx: &Fixture, notes: Vec<ShieldedNote>) -> Arc<FakeShielded> {
+    let lib = wallet_of(notes);
+    *lib.funder.lock().unwrap() = Some((Arc::downgrade(&fx.s), fx.wallet));
+    lib.hooks.store(true, Ordering::SeqCst);
+    lib
+}
+
+/// Nothing of a payment's move left the wallet or stands in its way.
+fn nothing_left(fx: &Fixture, lib: &FakeShielded) {
+    assert!(lib.spent().is_empty(), "nothing was sent");
+    assert!(fx.s.platform.move_intents.lock().unwrap().is_empty());
+    let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
+    let sent = async move { s.leases.shielded_artifacts(wallet).await };
+    assert!(fx.engine.block_on(sent).unwrap().is_empty());
+}
+
+/// A rescan that begins while the grant is redeemed refuses the move all the
+/// same, from Shielded in one transition, in several and for Send.
+#[test]
+fn a_rescan_that_begins_while_a_payments_grant_is_redeemed_refuses_its_move() {
+    use crate::platform::MovePurpose::Payment;
+    use crate::platform::flows::RevokeCause;
+    use crate::platform::lease::lock::Scope;
+    for credits in [None, Some(DASH / 2), Some(7 * DASH)] {
         let fx = Fixture::new(0);
-        let lib = wallet_of(nine());
+        let lib = hooked_wallet_of(&fx, nine());
         sync_is(&fx, crate::SpvState::Running);
-        let (wallet, grant) = (fx.wallet, fx.grant(DASH));
+        rescan_is(&fx, PaymentSync::Ready);
+        let (wallet, grant) = (fx.wallet, fx.grant(8 * DASH));
         let lock = fx.s.leases.freeze(RevokeCause::Lock, Scope::All, true);
-        let held = run(&fx, &lib, move |s, lib| async move {
+        let refused = run(&fx, &lib, move |s, lib| async move {
             let paying = Arc::clone(&s);
             let task = tokio::spawn(async move {
-                let ask = (false, crate::platform::MovePurpose::Payment);
-                moves::start(
-                    &paying,
-                    wallet,
-                    &*lib,
-                    (To::Core, None),
-                    DASH / 2,
-                    &grant,
-                    ask,
-                )
-                .await
-                .map(drop)
-            });
-            let mut in_a_row = 0;
-            for _ in 0..200 {
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-                in_a_row = match s.platform.lifecycle.try_lock() {
-                    Err(_) => in_a_row + 1,
-                    Ok(_) => 0,
-                };
-                if in_a_row == 20 {
-                    break;
+                let ask = (false, Payment);
+                let to = (To::Core, None);
+                match credits {
+                    Some(credits) => {
+                        (moves::start(&paying, wallet, &*lib, to, credits, &grant, ask).await)
+                            .map(drop)
+                    }
+                    None => (pool::unshield(&paying, wallet, &*lib, DASH, None, &grant, ask).await)
+                        .map(drop),
                 }
-            }
-            assert!(!task.is_finished(), "the lock holds the redeeming");
+            });
+            s.redeeming_in_tests().await;
+            s.scan_height_in_tests(wallet, crate::NetworkSession::SCANNED - 600);
             drop(lock);
-            let _ = task.await.unwrap();
-            in_a_row == 20
+            task.await.unwrap()
         });
-        assert!(fx.s.platform.lifecycle.try_lock().is_ok(), "let go again");
-        held
-    };
-    assert!(held_while_redeeming());
+        not_ready(refused, PaymentSync::Rescanning);
+        nothing_left(&fx, &lib);
+    }
+}
+
+/// So does one that begins while the transition is proved, whatever told of it:
+/// the hook asks last. The wallet pays once the rescan is over; the user's own
+/// move goes.
+#[test]
+fn a_rescan_that_begins_while_a_payments_move_is_proved_refuses_it() {
+    let silent = None;
+    for begins in RESCANS.map(Some).into_iter().chain([silent]) {
+        for (credits, order) in [(DASH / 2, None), (7 * DASH, Some(an_order()))] {
+            let fx = Fixture::new(0);
+            let lib = hooked_wallet_of(&fx, nine());
+            sync_is(&fx, crate::SpvState::Running);
+            let begin = || {
+                rescan_is(&fx, PaymentSync::Ready);
+                let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
+                *lib.on_proof.lock().unwrap() = Some(Box::new(move || match begins {
+                    Some(state) => s.rescan_in_tests(wallet, state),
+                    None => s.scan_height_in_tests(wallet, crate::NetworkSession::SCANNED - 600),
+                }));
+            };
+            let pay = || {
+                let to = (To::Core, order.clone());
+                start_for(&fx, &lib, to, credits, &fx.grant(8 * DASH))
+            };
+            begin();
+            not_ready(pay(), begins.unwrap_or(PaymentSync::Rescanning));
+            nothing_left(&fx, &lib);
+            rescan_is(&fx, PaymentSync::Ready);
+            assert_eq!(pay().unwrap().view.moved_credits, credits);
+
+            let fx = Fixture::new(0);
+            let lib = hooked_wallet_of(&fx, nine());
+            rescan_is(&fx, begins.unwrap_or(PaymentSync::Rescanning));
+            let own = start(&fx, &lib, To::Core, credits, &fx.grant(8 * DASH)).unwrap();
+            assert_eq!(own.view.moved_credits, credits);
+        }
+    }
+}
+
+/// What a grant from the signing window was charged comes back when a rescan
+/// refuses its move after it was redeemed.
+#[test]
+fn a_window_is_not_charged_for_a_move_a_rescan_refused() {
+    let fx = Fixture::new(0);
+    let (vault, full) = fx.open_window();
+    for one in [false, true] {
+        let lib = hooked_wallet_of(&fx, nine());
+        sync_is(&fx, crate::SpvState::Running);
+        rescan_is(&fx, PaymentSync::Ready);
+        let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
+        *lib.on_proof.lock().unwrap() = Some(Box::new(move || {
+            s.rescan_in_tests(wallet, PaymentSync::Rescanning);
+        }));
+        let grant = fx.window_grant(3 * DASH / 8);
+        let refused = match one {
+            false => start_payment(&fx, &lib, To::Core, DASH / 4, &grant).map(drop),
+            true => run(&fx, &lib, move |s, lib| async move {
+                let ask = (false, crate::platform::MovePurpose::Payment);
+                (pool::unshield(&s, wallet, &*lib, DASH / 4, None, &grant, ask).await).map(drop)
+            }),
+        };
+        not_ready(refused, PaymentSync::Rescanning);
+        assert_eq!(vault.signing_window_remaining(), Some(full));
+    }
 }
 
 /// #2688: every transition of a move made for a gift card payment names the

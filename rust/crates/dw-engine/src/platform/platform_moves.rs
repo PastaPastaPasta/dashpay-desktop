@@ -5482,6 +5482,7 @@ pub(crate) async fn run(
         Target::Core(_, purpose) => session.admit_move(wallet_id, purpose).await?,
         _ => None,
     };
+    let redeems = matches!(authority, NameAuthority::Grant(_));
     let lease = match authority {
         NameAuthority::Lease(lease) => lease,
         NameAuthority::Grant(grant) => session
@@ -5489,7 +5490,7 @@ pub(crate) async fn run(
             .await
             .map_err(PlatformError::from)?,
     };
-    drop(admitted);
+    let scanned = admitted.map(|(scanned, _)| scanned);
     let label = match target {
         Target::Core(..) => "move_to_core",
         Target::Platform(..) => "platform_send",
@@ -5528,6 +5529,26 @@ pub(crate) async fn run(
         permit.finish(false);
         if let Some(leg) = contact.as_deref_mut() {
             leg.unrecorded(&record).await;
+        }
+        return Err(e.into());
+    }
+    // A rescan that began since the move was let go: nothing is signed, and the
+    // record goes again.
+    if let Some(scanned) = scanned
+        && let Err(e) = session.still_scanned(wallet_id, scanned).await
+    {
+        drop(signer);
+        permit.finish(false);
+        let gone = vec![(format!("{MOVE_PREFIX}{}", record.id), None)];
+        if let Err(e) = commit_outcome(&store, gone).await {
+            tracing::warn!(id = %record.id, "removing a move that was not signed: {e}");
+        }
+        session
+            .hub
+            .pump
+            .mark_platform(wallet_id, [PlatformChange::PlatformAddresses]);
+        if redeems {
+            super::shielded_move::give_back(session, &lease, Some(grant), Some(u64::MAX));
         }
         return Err(e.into());
     }

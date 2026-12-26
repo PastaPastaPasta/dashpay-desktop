@@ -2581,6 +2581,7 @@ impl PaymentSync {
 impl NetworkSession {
     pub async fn payment_sync(&self, wallet: WalletId) -> Result<PaymentSync, EngineError>;
 }
+impl Drop for MoveSlot<'_>;
 // src/platform/payments.rs
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PaymentLock {
@@ -6410,7 +6411,10 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     with it: that can fail while its client stays started (`stopped`; Home shows it too). Nor may a rescan refuse the
     wallet's own spends (`replay_guard`, the rule every spend has). That is asked at once
     and again as the grant is redeemed: the grant is kept, nothing is recorded, proved or signed. A move of several
-    transitions is asked with its first one alone and then runs to its end, as the user's own would. From the second
+    transitions is asked with its first one alone and then runs to its end, as the user's own would. The rescan is
+    asked a third time right before that transition leaves (from Shielded: by the dispatch hook, once it is proved):
+    one that began since then refuses it too. Nothing is sent, though the grant is spent; Activity keeps a move from
+    Shielded as refused, as any spend its hook refuses. From the second
     answer until the grant is redeemed nothing stops SPV (`platform.lifecycle`, held for the redeeming alone, never
     for the proof or the broadcast); that check never waits for the guard, and a guard someone holds reads as
     `starting`, or as `checking` while a restart looks through the stored blocks. `Own`, the user's own move and the
