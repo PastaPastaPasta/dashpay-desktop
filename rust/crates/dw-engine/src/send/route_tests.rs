@@ -4,6 +4,7 @@
 //! cancel. A crash is a dropped step-1 guard and a reopened session.
 
 use std::collections::HashMap;
+use std::time::Instant;
 
 use super::*;
 use crate::platform::{MovePurpose, PaymentSync, PlatformError, Waiting};
@@ -2581,17 +2582,78 @@ fn a_payment_keeps_a_sync_on_for_eleven_minutes_at_most() {
             .payments_waited_in_tests(Duration::from_secs(650), slept);
         assert!(!f.hold(), "{slept}");
         // From the moment its Dash was moved.
-        (f.session).payment_moved(f.wallet, MovePurpose::Own);
+        let asked = Instant::now();
+        (f.session).payment_moved(f.wallet, MovePurpose::Own, asked);
         f.session
             .payments_waited_in_tests(Duration::from_secs(660), slept);
         assert!(!f.session.payment_is_waiting(), "{slept}");
         // Its move took that long: the time begins as it returns.
-        f.session.payment_moved(f.wallet, MovePurpose::Payment);
+        f.session
+            .payment_moved(f.wallet, MovePurpose::Payment, asked);
         assert!(!f.hold(), "{slept}");
         f.session
             .payments_waited_in_tests(Duration::from_secs(660), slept);
         assert!(f.hold(), "{slept}");
     }
+}
+
+/// A move that returns late renews its own payment's time, not that of one that
+/// began since; and nothing where its own has ended.
+#[test]
+fn a_late_move_renews_no_later_payments_time() {
+    let f = fixture(false);
+    f.syncs();
+    let (first, second) = (
+        f.draft(vec![pay(FOREIGN, 10_000_000)]),
+        f.draft(vec![pay(FOREIGN, 20_000_000)]),
+    );
+    f.engine.block_on(first.waits()).unwrap();
+    let asked = Instant::now();
+    f.engine.block_on(second.waits()).unwrap();
+    let later = || {
+        f.session
+            .payments_waited_in_tests(Duration::from_secs(660), false);
+    };
+    later();
+    f.session
+        .payment_moved(f.wallet, MovePurpose::Payment, asked);
+    assert!(f.session.payment_is_waiting(), "the first one's time");
+    first.waits_no_more();
+    assert!(!f.session.payment_is_waiting(), "not the second one's");
+    f.session
+        .payment_moved(f.wallet, MovePurpose::Payment, asked);
+    assert!(!f.session.payment_is_waiting());
+}
+
+/// A payment the user finishes that can't be prepared, or pays another amount, is
+/// not under way: the sync may stop.
+#[test]
+fn a_finish_that_is_refused_ends_the_payments_wait() {
+    let f = fixture(false);
+    let (record, _coin) = f.ready_route();
+    let route = Waiting::route(f.wallet, &record.id);
+    f.syncs();
+    let waits = |on: bool| {
+        if on {
+            let waits = f.session.payment_waits(f.wallet, route.clone());
+            f.engine.block_on(waits).unwrap();
+        }
+        f.session.payment_is_waiting()
+    };
+    assert!(waits(true));
+    let draft = (f.engine)
+        .block_on(f.session.route_draft(f.wallet, &record.id))
+        .unwrap();
+    let send = |draft, grant| {
+        (f.engine).block_on(f.session.route_send(f.wallet, &record.id, draft, grant))
+    };
+    send(Arc::clone(&draft), "no grant".into()).unwrap_err();
+    assert!(!waits(false), "no grant for it");
+    assert!(waits(true));
+    let other = f.draft(vec![pay(FOREIGN, AMOUNT / 2)]);
+    let grant = f.payment_grant(FOREIGN, AMOUNT / 2, 1_000_000);
+    send(other, grant).unwrap_err();
+    assert!(!waits(false), "another amount");
 }
 
 /// A lock ends the wait for good, also one that is unlocked at once: the page

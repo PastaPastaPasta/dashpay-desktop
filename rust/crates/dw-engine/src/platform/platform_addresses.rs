@@ -577,7 +577,7 @@ impl DashPay {
         progress_id: Option<u32>,
         purpose: super::MovePurpose,
     ) -> Result<MoveToCoreOutcome, CreditsError> {
-        let wallet_id = self.wallet_id;
+        let (wallet_id, asked) = (self.wallet_id, std::time::Instant::now());
         let call = async {
             self.session.refuse_platform_funds(wallet_id)?;
             self.on_wallet(move |session, manager, wallet| async move {
@@ -599,7 +599,7 @@ impl DashPay {
                 }
             })
             .await?;
-        self.session.payment_moved(wallet_id, purpose);
+        self.session.payment_moved(wallet_id, purpose, asked);
         Ok(moved)
     }
 

@@ -1399,13 +1399,22 @@ impl NetworkSession {
             return Err(refused(view.state.reason()));
         }
         let record = view.record;
-        let prepared = draft.prepare_approved(grant, None).await?;
+        let prepared = match draft.prepare_approved(grant, None).await {
+            Ok(prepared) => prepared,
+            Err(e) => {
+                if !waits(&e) {
+                    self.payment_waits_no_more(Waiting::route(wallet, id));
+                }
+                return Err(e);
+            }
+        };
         let paid: u64 = (prepared.summary().outputs.iter())
             .filter(|o| o.address.as_deref() == Some(record.recipient.as_str()))
             .map(|o| o.amount)
             .sum();
         if paid != record.amount_duffs {
             let _ = draft.abandon(prepared).await;
+            self.payment_waits_no_more(Waiting::route(wallet, id));
             return Err(EngineError::Internal(
                 "step 2 does not pay the route's amount".into(),
             ));

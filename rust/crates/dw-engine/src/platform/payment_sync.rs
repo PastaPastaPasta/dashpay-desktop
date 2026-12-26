@@ -119,6 +119,8 @@ impl Waiting {
 pub(crate) struct Wait {
     what: Waiting,
     wallet: WalletId,
+    began: Instant,
+    /// Since when its time runs.
     since: Instant,
     /// The other clock stands still while a phone sleeps.
     at: SystemTime,
@@ -243,20 +245,25 @@ impl NetworkSession {
             });
         }
         self.payment_waits_no_more(what);
+        let now = Instant::now();
         waits(self).push(Wait {
             what,
             wallet,
-            since: Instant::now(),
+            began: now,
+            since: now,
             at: SystemTime::now(),
         });
         Ok(())
     }
 
-    /// A move of `wallet` for `purpose` went out: its payment's time begins now.
-    pub(crate) fn payment_moved(&self, wallet: WalletId, purpose: MovePurpose) {
+    /// A move of `wallet` for `purpose`, asked for at `asked`, went out: its
+    /// payment's time begins now.
+    pub(crate) fn payment_moved(&self, wallet: WalletId, purpose: MovePurpose, asked: Instant) {
         if purpose == MovePurpose::Payment {
-            // The latest of the wallet's: it said so right before this move.
-            if let Some(wait) = waits(self).iter_mut().rfind(|w| w.wallet == wallet) {
+            // The latest of the wallet's by then: it said so right before this move.
+            let mut waits = waits(self);
+            let own = |w: &&mut Wait| w.wallet == wallet && w.began <= asked;
+            if let Some(wait) = waits.iter_mut().rfind(own) {
                 (wait.since, wait.at) = (Instant::now(), SystemTime::now());
             }
         }

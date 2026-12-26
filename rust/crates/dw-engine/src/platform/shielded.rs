@@ -1045,7 +1045,7 @@ impl DashPay {
         purpose: super::MovePurpose,
         progress_id: Option<u32>,
     ) -> Result<ShieldedSpendOutcome, ShieldedError> {
-        let wallet = self.wallet_id;
+        let (wallet, asked) = (self.wallet_id, std::time::Instant::now());
         let call = on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
             let (to, confirmed) = (to.as_deref(), confirm_unrecorded);
             pool::unshield(
@@ -1063,7 +1063,7 @@ impl DashPay {
             move_progress::spend_outcome(outcome.state)
         })
         .await?;
-        self.session.payment_moved(wallet, purpose);
+        self.session.payment_moved(wallet, purpose, asked);
         Ok(moved)
     }
 
@@ -1169,7 +1169,7 @@ impl DashPay {
         progress_id: Option<u32>,
         what: super::MoveFor,
     ) -> Result<super::ShieldedMoveOutcome, ShieldedError> {
-        let wallet = self.wallet_id;
+        let (wallet, asked) = (self.wallet_id, std::time::Instant::now());
         let (purpose, purchase) = what.split();
         if let Some(purchase) = &purchase {
             purchase.check(to)?;
@@ -1195,7 +1195,7 @@ impl DashPay {
             move_progress::move_outcome,
         )
         .await?;
-        self.session.payment_moved(wallet, purpose);
+        self.session.payment_moved(wallet, purpose, asked);
         Ok(moved)
     }
 
