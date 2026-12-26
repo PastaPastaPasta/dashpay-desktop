@@ -162,11 +162,10 @@ export interface FixtureHandle {
   grants(): { asked: number; settled: number };
   readonly scenario: ScenarioName;
   readonly world: World;
-  /** Sends an engine event, as dw-app's bridge would. */
+  /** Injects an event at the renderer boundary. */
   emit(event: AppEvent): void;
   /** A payment of `duffs` arrives at the wallet's current receiving address (the next one is current
-   * from then on): its row, `historyChanged` and `newTransactions`, learned live or by the catch-up
-   * scan (`source`). Returns the address paid. */
+   * from then on), learned live or by the catch-up scan (`source`). Returns the address paid. */
   receivePayment(duffs: number, walletId?: string, to?: string, source?: PaymentSource): string;
   /** The InstantSend lock of an `unlocked` payment arrives. */
   lockPayment(txid: string, walletId?: string): void;
@@ -412,7 +411,20 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
     sessionStorage.setItem(RELAUNCH_KEY, JSON.stringify(world));
     location.reload();
   };
-  const ctx: Ctx = { world, emit: (event) => void emit(ENGINE_EVENT, event), relaunch };
+  const deliverEvent = (event: AppEvent) => void emit(ENGINE_EVENT, event);
+  const ctx: Ctx = {
+    world,
+    emit: (event) => {
+      if (opts.lockGate && world.lock.state === "locked") {
+        const { kind } = event;
+        if (kind === "newTransactions") return;
+        if (kind === "historyChanged") return deliverEvent({ kind: "receiveAddressChanged", network: event.network });
+        if (kind === "leaseChanged" || kind === "dispatchResolved") return deliverEvent({ kind: "lockReconcileChanged", network: event.network });
+      }
+      deliverEvent(event);
+    },
+    relaunch,
+  };
 
   const UNDELAYED = new Set(["launch_info", "ui_settings"]);
   mockIPC(
@@ -517,7 +529,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
     grants: () => ({ ...grantActivity }),
     scenario: opts.scenario,
     world,
-    emit: ctx.emit,
+    emit: deliverEvent,
     receivePayment: (duffs, walletId = FIXTURE_WALLET_ID, to, source) => receivePayment(ctx, walletId, duffs, to, source),
     lockPayment: (txid, walletId = FIXTURE_WALLET_ID) => lockPayment(ctx, walletId, txid),
     deliverLinks: (routes) => {

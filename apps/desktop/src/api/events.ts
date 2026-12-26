@@ -21,7 +21,7 @@ import { recordPlatformFundProgress } from "../platform/fund";
 import { onMoveSettled, recordPlatformWithdrawalProgress } from "../platform/move";
 import { onRecoverySettled } from "../recovery/model";
 import { clearOptimisticShielded, moveEventsOverflowed, onShieldedSettled, recordMoveProgress } from "../shielded/flow";
-import { closeWalletGate, confirmLockState, disposeConfirm, followLockStatus, lockStateChanged, subscribeWalletGate, walletGateClosed } from "./lockGate";
+import { closeWalletGate, confirmLockState, disposeConfirm, followLockStatus, keptWhileLocked, lockGeneration, lockStateChanged, subscribeWalletGate, walletGateClosed } from "./lockGate";
 import { withoutPrivateDetails } from "./pending";
 import { keys, scanHeightsStale } from "./queries";
 import { showShellToast } from "../components/toast";
@@ -111,6 +111,8 @@ export function invalidationsFor(event: AppEvent): QueryKey[] | "all" {
     // signal; a passphrase change revokes it without a `vaultLockState` (DP1-09 D14).
     case "leaseChanged":
       return event.lease.flow === "registration" ? [keys.lockReconcile, dashpayKeys.registrationsAll] : [keys.lockReconcile];
+    case "lockReconcileChanged":
+      return [keys.lockReconcile];
     // A top-up's funding step that settled leaves the stuck list (DP1-10 D3).
     case "dispatchResolved":
       return [keys.lockReconcile, profileKeys.stuckTopUpsAll];
@@ -159,6 +161,7 @@ export function invalidationsFor(event: AppEvent): QueryKey[] | "all" {
       return [keys.backupsAll];
     // `newTransactions` is announced above (payments/received.ts), not read as a query.
     case "newTransactions":
+    case "receiveAddressChanged":
     case "moveProgress":
     case "appConnectProgress":
       return [];
@@ -204,9 +207,7 @@ export function ofOtherNetwork(event: AppEvent, network: string): boolean {
 /** Subscribes the query client to the backend's events of the window's `network` (its directory
  * name); returns the unsubscribe function. */
 export async function bridgeEvents(backend: Backend, client: QueryClient, network: string): Promise<() => void> {
-  // A locked window holds nothing of the wallet: the lock drops the bell's payments, and they and
-  // the ones that arrive meanwhile are looked up at the unlock, for the bell, without a toast (none
-  // comes while locked). The lookups go one at a time, so the bell ends newest first.
+  // Payments already received by the bridge wait for a confirmed unlock to be looked up for the bell.
   const heldNews = new HeldNews();
   let draining = false;
   const drain = async () => {
@@ -228,9 +229,21 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
       draining = false;
     }
   };
-  const stopHeldNews = subscribeWalletGate(() => {
+  let disposed = false;
+  const readNotices = async () => {
+    if (walletGateClosed()) return;
+    const since = lockGeneration();
+    const notices = await backend.recentNotices();
+    if (disposed || walletGateClosed() || since !== lockGeneration()) return;
+    readExportStagingNotices(notices, network);
+    readBlocksMissed(notices, network);
+  };
+  const stopGateEffects = subscribeWalletGate(() => {
     if (walletGateClosed()) heldNews.holdOlder(sealReceived());
-    else void drain();
+    else {
+      void drain();
+      void readNotices().catch(() => undefined);
+    }
   });
   const stopGate = followLockStatus(client);
   let reconcile: ReturnType<typeof setTimeout> | undefined;
@@ -294,7 +307,7 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
     // A notice's detail can name a wallet or an asset lock: not while locked.
     if (event.kind === "notice") console.warn("engine notice", event.code, ...(walletGateClosed() ? [] : [event.detail]));
     if (event.kind === "notice" && event.code === "backupFailed") showShellToast(t("settings.backups.automaticFailed.toast"));
-    if (event.kind === "notice" && isExportStagingNotice(event.code)) onExportStagingNotice(event.code, event.detail);
+    if (event.kind === "notice" && event.detail && !walletGateClosed() && isExportStagingNotice(event.code)) onExportStagingNotice(event.code, event.detail);
     if (event.kind === "notice" && event.code === "blocksMissed") onBlocksMissed(network);
     // The engine's own reading, as it arrives: the display's (api/syncDisplay.ts) and what decides
     // below. Not the query's, which only follows once its refetch is back.
@@ -305,7 +318,7 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
     }
     // A payment that arrives while the app is open is announced (toast, bell, Receive); what the
     // sync found on catching up is not news (`toAnnounce`). The smoothed display never decides this.
-    // While locked, only those txids are held for the unlock.
+    // A batch received while the renderer is confirming the unlock waits for confirmation.
     if (event.kind === "newTransactions") {
       const txids = toAnnounce(event, event.catchUp && announceable(backend));
       if (txids.length > 0) {
@@ -315,6 +328,9 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
     }
     // A contact request that arrives while the app runs is an OS notification on a phone.
     if (event.kind === "dashPayNews" && !walletGateClosed()) void alertDashPayNews(backend, event);
+    if (event.kind === "receiveAddressChanged") {
+      void client.invalidateQueries({ queryKey: [keys.receiveAddress("")[0]], predicate: (q) => keptWhileLocked(q.queryKey) });
+    }
     if (event.kind === "historyChanged" || (event.kind === "platform" && rereadsHistory(event.change.domain))) {
       // Refetch only the first page of each list: every history_page call re-reads the whole
       // history in the engine, and during sync events arrive up to 4 times a second (contacts
@@ -412,12 +428,11 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
   });
   // A finished transfer leaves the unfinished list and joins the Shielded balance.
   const stopRecovery = onRecoverySettled(() => void client.invalidateQueries({ queryKey: keys.dashpayAll }));
-  const recent = (async () => backend.recentNotices())();
-  void readExportStagingNotices(() => recent, network).catch(() => undefined);
-  void recent.then((notices) => readBlocksMissed(notices, network)).catch(() => undefined);
+  void readNotices().catch(() => undefined);
   return () => {
+    disposed = true;
     stopReconcile();
-    stopHeldNews();
+    stopGateEffects();
     stopGate();
     disposeConfirm();
     stopTopUps();

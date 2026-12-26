@@ -18,6 +18,7 @@ import { lockGeneration, lockUnconfirmed, resetWalletGate, seedLockStatus, walle
 import { keys } from "./queries";
 import { isCreatedWallet, noteCreatedWallet } from "../app/createdWallet";
 import { IpcBackend } from "./tauri";
+import { resetExportStaging, subscribeStuck } from "../app/exportStaging";
 
 const LOCK: LockStatus = { state: "locked", encrypted: true, quickUnlockEnrolled: false, failedAttempts: 0, retryAfterSecs: null, walletsWithSecrets: [] };
 const NOTICE: TxNoticeRow = { txid: "", recordIndex: 0, amount: 5000, timestamp: null, txType: "recvWithAddress", address: null, label: null, coinjoinInternal: false };
@@ -150,6 +151,58 @@ describe("event bridge", () => {
       expect(reconcile()).toBe(true);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it("refreshes Quick Receive and the lock report from payload-free signals", async () => {
+    vi.useFakeTimers();
+    try {
+      resetWalletGate(true);
+      const client = new QueryClient();
+      const address = keys.receiveAddress("w");
+      const requests = keys.receiveRequests("w");
+      const report = [...keys.lockReconcile, REPORT];
+      client.setQueryData(address, {});
+      client.setQueryData(requests, {});
+      client.setQueryData(report, { settled: false });
+      let emit: (e: AppEvent) => void = () => undefined;
+      const fake = { onEvent: async (l: typeof emit) => ((emit = l), () => undefined) } as unknown as Backend;
+      await bridged(fake, client, "testnet");
+
+      emit({ kind: "receiveAddressChanged", network: "mainnet" });
+      expect(client.getQueryState(address)?.isInvalidated).toBe(false);
+      emit({ kind: "receiveAddressChanged", network: "testnet" });
+      expect(client.getQueryState(address)?.isInvalidated).toBe(true);
+      expect(client.getQueryState(requests)?.isInvalidated).toBe(false);
+
+      emit({ kind: "lockReconcileChanged", network: "testnet" });
+      expect(client.getQueryState(report)?.isInvalidated).toBe(false);
+      await vi.advanceTimersByTimeAsync(RECONCILE_COALESCE_MS);
+      expect(client.getQueryState(report)?.isInvalidated).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reads export notice details only after the wallet gate opens", async () => {
+    resetWalletGate(true);
+    const client = new QueryClient();
+    const detail = "/tmp/.dash-wallet-export.tmp-1-0000000000000001";
+    const recentNotices = vi.fn(async () => [{ seq: 1, network: "testnet", code: "exportStagingNotDeleted", detail }]);
+    let emit: (e: AppEvent) => void = () => undefined;
+    const fake = { onEvent: async (l: typeof emit) => ((emit = l), () => undefined), recentNotices } as unknown as Backend;
+    const shown = vi.fn();
+    const stop = subscribeStuck(shown);
+    try {
+      await bridged(fake, client, "testnet");
+      emit({ kind: "notice", network: "testnet", code: "exportStagingNotDeleted", detail: "" });
+      expect(recentNotices).not.toHaveBeenCalled();
+      expect(shown).not.toHaveBeenCalled();
+      seedLockStatus(client, { ...LOCK, state: "unlocked" }, lockGeneration());
+      await vi.waitFor(() => expect(shown).toHaveBeenCalledWith([detail]));
+    } finally {
+      stop();
+      resetExportStaging();
     }
   });
 

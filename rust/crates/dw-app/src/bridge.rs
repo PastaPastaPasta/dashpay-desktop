@@ -242,6 +242,12 @@ pub enum AppEvent {
     Backups {
         network: String,
     },
+    ReceiveAddressChanged {
+        network: String,
+    },
+    LockReconcileChanged {
+        network: String,
+    },
 }
 
 /// The domain of a `platform` event. Identities are Base58.
@@ -854,7 +860,9 @@ impl TauriSink {
         observer: Option<EventObserver>,
     ) -> Result<Self, AppError> {
         let mut sink = Self::with_forwarder(QUEUE, memory, move |event| {
-            if let Err(e) = app.emit(EVENT, crate::locked::event(&app, event)) {
+            if let Some(event) = crate::locked::event(&app, event)
+                && let Err(e) = app.emit(EVENT, event)
+            {
                 eprintln!("dw-app: could not forward an engine event: {e}");
             }
         })?;
@@ -1543,6 +1551,12 @@ mod tests {
             .map(AppEvent::from)
             .collect();
             events.push(AppEvent::EventsOverflowed);
+            events.push(AppEvent::ReceiveAddressChanged {
+                network: network().dir_name(),
+            });
+            events.push(AppEvent::LockReconcileChanged {
+                network: network().dir_name(),
+            });
             events
         };
         let at_caps = |cap: usize| "\u{1}".repeat(cap / 6) + &"x".repeat(cap % 6);
@@ -1575,9 +1589,11 @@ mod tests {
                 AppEvent::Backups { .. } => 22,
                 AppEvent::MoveProgress { .. } => 23,
                 AppEvent::AppConnectProgress { .. } => 24,
+                AppEvent::ReceiveAddressChanged { .. } => 25,
+                AppEvent::LockReconcileChanged { .. } => 26,
             };
             let seen: std::collections::BTreeSet<_> = events.iter().map(variant).collect();
-            assert_eq!(seen, (0..25).collect());
+            assert_eq!(seen, (0..27).collect());
 
             let mut largest = (0, None);
             for event in &events {
