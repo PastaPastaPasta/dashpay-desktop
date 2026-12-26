@@ -401,8 +401,9 @@ enum Pays {
 struct Claim {
     script: ScriptBuf,
     pays: Pays,
-    /// UNIX seconds it was recorded.
-    at: u64,
+    /// UNIX seconds it was recorded; `None` where its payout is not told by
+    /// the time.
+    at: Option<u64>,
     /// The wallet's own, not another wallet's.
     own: bool,
 }
@@ -421,8 +422,7 @@ impl Claim {
         };
         amount
             && self.script == u.script
-            && u.time
-                .is_none_or(|t| self.at <= t.saturating_add(CLOCK_SKEW_SECS))
+            && (u.time.zip(self.at)).is_none_or(|(t, at)| at <= t.saturating_add(CLOCK_SKEW_SECS))
     }
 }
 
@@ -506,8 +506,9 @@ pub(crate) struct Awaited {
     pub duffs: u64,
     /// A Shielded withdrawal, not a move from Platform.
     pub withdrawn: bool,
-    /// UNIX seconds it was recorded.
-    pub at: u64,
+    /// UNIX seconds it was recorded; `None` where the script is its alone, so
+    /// that its payout is known by that, whatever this device's clock said.
+    pub at: Option<u64>,
 }
 
 /// Which of `awaited` an output of `unlocks` paid.
@@ -523,7 +524,7 @@ pub(crate) fn paid(awaited: &[Awaited], unlocks: Vec<Unlock>) -> Vec<bool> {
 /// outputs (every copy Platform signed of it), by the rule of
 /// [`KeptWithdrawals::received`]: the oldest payout first, each the payout
 /// of the oldest move still open that may have paid it, and a move paid by
-/// one payout at most.
+/// one payout at most. Those with no time come first, in the order given.
 pub(crate) fn pairs(awaited: &[Awaited], unlocks: Vec<Unlock>) -> Vec<(usize, Vec<OutPoint>)> {
     let claims = claims_of(awaited);
     let mut order: Vec<usize> = (0..claims.len()).collect();
@@ -655,7 +656,7 @@ pub(crate) async fn own_payouts(
                 script: w.script,
                 duffs: w.duffs,
                 withdrawn: true,
-                at: w.at,
+                at: Some(w.at),
             };
             (awaited, TxPurpose::FromShielded)
         })),
@@ -787,7 +788,7 @@ pub(crate) fn sort_kept(
             claims.push(Claim {
                 script: r.script,
                 pays: Pays::Withdrawn(r.duffs),
-                at: r.at,
+                at: Some(r.at),
                 own,
             });
         }
@@ -813,7 +814,7 @@ fn own_moves(moves: &[super::platform_moves::MoveRecord]) -> Vec<Claim> {
             Some(Claim {
                 script: to.assume_checked().script_pubkey(),
                 pays: Pays::Quoted(m.expected_duffs),
-                at: m.at,
+                at: Some(m.at),
                 own: true,
             })
         })
@@ -896,7 +897,7 @@ impl OwnWithdrawal {
             script: self.script.clone(),
             duffs: self.duffs,
             withdrawn: true,
-            at: self.at,
+            at: Some(self.at),
         }
     }
 }
