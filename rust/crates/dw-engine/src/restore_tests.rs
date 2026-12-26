@@ -6127,6 +6127,45 @@ fn a_filter_file_missing_at_a_later_start_is_found() {
     }
 }
 
+/// A deletion that ended after the headers can leave filters without a file
+/// missing among them, where no headers are stored. The next start deletes all
+/// of it. The wallet, scanned long before, goes back over its last blocks as
+/// after any deletion of the headers, and hears of nothing.
+#[test]
+fn filters_left_without_headers_go_at_the_next_start() {
+    use crate::chain_gaps::tests::{numbers, write_unchecked};
+    for left in [&[0u32, 1][..], &[2, 3], &[0, 1, 2, 3], &[0, 3]] {
+        let dir = tempfile::tempdir().unwrap();
+        let told = Arc::new(Told::default());
+        let (engine, session) = open_engine_heard(dir.path().join("data"), offline(), told.clone());
+        create_vault(&engine, &session);
+        let id = import_from_genesis(&engine, &session);
+        store_checkpoint(&engine, &session, id, 7_000);
+        let data = session.data_dir().to_path_buf();
+        write_unchecked(&data, 4);
+        start_offline_spv(&engine, &session);
+        engine.block_on(session.stop_spv()).unwrap();
+        assert_eq!(numbers(&data), [0, 1, 2, 3]);
+        assert_eq!(replay_record(&engine, &session, id), None);
+
+        std::fs::remove_dir_all(data.join("spv/block_headers")).unwrap();
+        for number in (0..4).filter(|number| !left.contains(number)) {
+            let file = format!("spv/filters/segment_{number:06}.dat");
+            std::fs::remove_file(data.join(file)).unwrap();
+        }
+        let session = reopen(&engine, session);
+        for _ in 0..2 {
+            start_offline_spv(&engine, &session);
+            engine.block_on(session.stop_spv()).unwrap();
+            assert!(numbers(&data).is_empty(), "{left:?}");
+            let back = Some((6_900, 7_000));
+            assert_eq!(replay_record(&engine, &session, id), back, "{left:?}");
+            assert!(data.join("spv/block_headers/segment_000000.dat").exists());
+        }
+        assert_eq!(told.times(), 0, "{left:?}");
+    }
+}
+
 /// dash-spv refuses a second client beside a running one: the start went on only
 /// because the chain data's check, which finds nothing here, stopped the first.
 #[test]
