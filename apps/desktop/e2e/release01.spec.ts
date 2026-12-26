@@ -158,22 +158,21 @@ test.describe("incoming payment", () => {
   });
 
   for (const theme of THEMES) {
-    test(`a payment received while locked shows in Activity after unlock (${theme})`, async ({ page }) => {
+    test(`no toast over the lock screen; the bell has the payment after unlocking (${theme})`, async ({ page }) => {
       await open(page, "funded", theme);
       await page.getByTestId("hero").waitFor();
       await page.getByTestId("toolbar-lock").click();
       await expect(page.getByTestId("lock-screen")).toBeVisible();
       await pay(page, 150_000_000);
+      await expect(page.locator(".toast")).toHaveCount(0);
       await page.getByTestId("lock-field").fill("demo");
       await page.keyboard.press("Enter");
       await page.getByTestId("hero").waitFor();
-      await page.getByTestId("sidebar-activity").click();
-      await expect(page.getByTestId("tx-list")).toContainText("1.50");
-      await expect(page.locator(".toast")).toHaveCount(0);
-      await expect(page.getByTestId("toolbar-bell-badge")).toHaveCount(0);
+      await expect(page.getByTestId("toolbar-bell-badge")).toHaveText("1");
       await page.getByTestId("toolbar-bell").click();
-      await expect(page.getByTestId("bell-payment")).toHaveCount(0);
-      await shot(page, `${theme}-locked-payment-activity-and-bell`);
+      await expect(page.getByTestId("bell-payment")).toContainText("1.50");
+      await expect(page.locator(".toast")).toHaveCount(0);
+      await shot(page, `${theme}-locked-payment-bell`);
     });
   }
 

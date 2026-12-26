@@ -274,6 +274,28 @@ pub(crate) fn judge(state: &AppState, session: &Arc<NetworkSession>) -> Option<R
     first.ok().flatten().map(|first| Refusal { first })
 }
 
+pub(crate) fn wallet_events_open<R: Runtime>(app: &impl Manager<R>, network: &str) -> bool {
+    app.try_state::<AppState>().is_some_and(|state| {
+        state.session_for_lock().is_some_and(|session| {
+            session.is_open()
+                && session.network().dir_name() == network
+                && !locked(&state, &session)
+        })
+    })
+}
+
+pub(crate) fn take_held_transactions(
+    state: &AppState,
+    session: &NetworkSession,
+) -> Result<Vec<crate::bridge::HeldTransaction>, AppError> {
+    if !session.is_open() || locked(state, session) {
+        return Err(refused());
+    }
+    Ok(state
+        .memory
+        .take_held_transactions(&session.network().dir_name()))
+}
+
 pub(crate) fn event<R: Runtime>(app: &impl Manager<R>, event: AppEvent) -> Option<AppEvent> {
     use AppEvent::*;
 
@@ -287,6 +309,8 @@ pub(crate) fn event<R: Runtime>(app: &impl Manager<R>, event: AppEvent) -> Optio
         | LockProgress { .. }
         | ReceiveAddressChanged { .. }
         | LockReconcileChanged { .. }
+        | HeldTransactionsReady { .. }
+        | WalletsChanged { .. }
         | Rates => return Some(event),
         Notice { network, .. } => network.as_deref(),
         WalletCreated { network, .. }
@@ -327,6 +351,13 @@ pub(crate) fn event<R: Runtime>(app: &impl Manager<R>, event: AppEvent) -> Optio
         }
         LeaseChanged { network, .. } | DispatchResolved { network, .. } if current.is_some() => {
             Some(LockReconcileChanged { network })
+        }
+        WalletCreated { network, .. }
+        | WalletRemoved { network, .. }
+        | WalletLoadChanged { network, .. }
+            if current.is_none() =>
+        {
+            Some(WalletsChanged { network })
         }
         _ => None,
     }

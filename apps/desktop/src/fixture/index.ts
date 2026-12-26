@@ -8,11 +8,12 @@
 // scripts/check-bundle.mjs fails the build if `FIXTURE_SENTINEL` shows up in `dist/`.
 
 import { mockIPC } from "@tauri-apps/api/mocks";
+import { HELD_PER_WALLET, HELD_TOTAL } from "../payments/heldNews";
 import { agreeToServices } from "../services/agreed";
 import { grantActivity } from "../tools/grant";
 import { emit } from "@tauri-apps/api/event";
 import { COMMANDS, ENGINE_EVENT, LOCKED_COMMANDS, SHELL_EVENT, type AppError, type AppEvent, type CommandName, type ShellEvent } from "../api/generated/commands";
-import type { ConnectStep, PaymentSyncName, ConnectStepStatus, LinkRoute, MoveProgressStatus, MoveStage, MoveToCoreOutcome, PlatformFundOutcome, ShieldOutcome, ShieldedMoveOutcome, ShieldedSpendOutcome, ShellCommand, ThemeName, NetworkKind, UpdatePhase } from "../api/generated/types";
+import type { ConnectStep, HeldTransaction, PaymentSyncName, ConnectStepStatus, LinkRoute, MoveProgressStatus, MoveStage, MoveToCoreOutcome, PlatformFundOutcome, ShieldOutcome, ShieldedMoveOutcome, ShieldedSpendOutcome, ShellCommand, ThemeName, NetworkKind, UpdatePhase } from "../api/generated/types";
 import { NOT_PRIVATE_REASONS, type NotPrivateReason } from "../api/storeOpen";
 import { startingPhase, UPDATE_FAULTS, type UpdateFault, type UpdatesWorld } from "./updates";
 import {
@@ -412,12 +413,24 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
     location.reload();
   };
   const deliverEvent = (event: AppEvent) => void emit(ENGINE_EVENT, event);
+  let heldTransactions: HeldTransaction[] = [];
   const ctx: Ctx = {
     world,
     emit: (event) => {
+      const { kind } = event;
+      if (kind === "sessionOpened" || kind === "sessionClosed" || (kind === "vaultLockState" && event.state === "noVault"))
+        heldTransactions = [];
+      if (kind === "walletRemoved") heldTransactions = heldTransactions.filter((payment) => payment.walletId !== event.walletId);
+      if (world.lock.state === "locked" && kind === "newTransactions") {
+        const fresh = new Set(event.txids.filter((_, i) => !event.catchUp || event.live[i] === true));
+        heldTransactions = heldTransactions.filter((p) => p.walletId !== event.walletId || !fresh.has(p.txid));
+        heldTransactions.push(...[...fresh].map((txid) => ({ walletId: event.walletId, txid })));
+        let walletCount = 0;
+        heldTransactions = heldTransactions.reverse().filter((p) => p.walletId !== event.walletId || ++walletCount <= HELD_PER_WALLET).slice(0, HELD_TOTAL).reverse();
+        return;
+      }
       if (opts.lockGate && world.lock.state === "locked") {
-        const { kind } = event;
-        if (kind === "newTransactions") return;
+        if (kind === "moveProgress" || kind === "appConnectProgress") return;
         if (kind === "historyChanged") return deliverEvent({ kind: "receiveAddressChanged", network: event.network });
         if (kind === "leaseChanged" || kind === "dispatchResolved") return deliverEvent({ kind: "lockReconcileChanged", network: event.network });
       }
@@ -438,6 +451,12 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
       }
       // `delay` is a slow engine; the launch reads are dw-app's own, before any engine (U-04 D29).
       if (opts.delayMs && !UNDELAYED.has(cmd)) await new Promise((r) => setTimeout(r, opts.delayMs));
+      if (cmd === "take_held_transactions") {
+        if (world.lock.state === "locked")
+          throw { code: "vault.locked", message: "the wallet is locked", data: { kind: "lockGate" } } satisfies AppError;
+        const { network } = payload as { network: string };
+        return network === world.launch.network.dirName ? heldTransactions.splice(0) : [];
+      }
       const cls = failures.get(key as CommandName);
       const { walletId, progressId } = (payload ?? {}) as { walletId?: string; progressId?: number };
       const network = world.launch.network.dirName;

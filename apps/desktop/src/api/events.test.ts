@@ -7,7 +7,7 @@ import type { InfiniteData } from "@tanstack/react-query";
 import { bridgeEvents, invalidationsFor, ofOtherNetwork, RECONCILE_COALESCE_MS, RECONCILE_MAX_WAIT_MS, toAnnounce } from "./events";
 import type { Backend } from "./backend";
 import type { AppEvent } from "./generated/commands";
-import type { HistoryRows, LockOutcome, LockStatus, SyncStatus, TxNoticeRow } from "./generated/types";
+import type { HeldTransaction, HistoryRows, LockOutcome, LockStatus, SyncStatus, TxNoticeRow } from "./generated/types";
 import { onReceived, receivedNow, resetReceived } from "../payments/received";
 import { installFixture } from "../fixture";
 import { FIXTURE_WALLET_ID } from "../fixture/scenarios";
@@ -675,7 +675,7 @@ describe("event bridge", () => {
     expect(client.getQueryState(keys.balance("w"))?.isInvalidated).toBe(true);
   });
 
-  it("looks up a payment that arrives while locked only at the unlock, for the bell, without a toast", async () => {
+  it("looks up a payment the renderer received in transit only after unlock, without a toast", async () => {
     resetReceived();
     const client = new QueryClient();
     const lock = (state: LockStatus["state"]) => seedLockStatus(client, { ...LOCK, state }, lockGeneration());
@@ -706,6 +706,54 @@ describe("event bridge", () => {
     expect(toasts).toHaveLength(1);
     stopToasts();
     resetReceived();
+  });
+
+  it("pulls native payments only after unlock and follows a readiness hint during a pull", async () => {
+    resetReceived();
+    const client = new QueryClient();
+    seedLockStatus(client, LOCK, lockGeneration());
+    let emit: (event: AppEvent) => void = () => undefined;
+    let finish: (rows: HeldTransaction[]) => void = () => undefined;
+    const takeHeldTransactions = vi.fn()
+      .mockImplementationOnce(() => new Promise<HeldTransaction[]>((resolve) => { finish = resolve; }))
+      .mockResolvedValueOnce([{ walletId: "w", txid: "next" }]);
+    const txNotices = vi.fn(async (_wallet: string, txids: string[]) => txids.map((txid) => ({ ...NOTICE, txid })));
+    const fake = {
+      onEvent: async (listen: typeof emit) => ((emit = listen), () => undefined),
+      takeHeldTransactions,
+      txNotices,
+    } as unknown as Backend;
+    const toast = vi.fn();
+    const stopToasts = onReceived(toast);
+    try {
+      await bridged(fake, client, "testnet");
+      emit({ kind: "heldTransactionsReady", network: "testnet" });
+      expect(takeHeldTransactions).not.toHaveBeenCalled();
+      seedLockStatus(client, { ...LOCK, state: "unlocked" }, lockGeneration());
+      expect(takeHeldTransactions).toHaveBeenCalledExactlyOnceWith("testnet");
+      emit({ kind: "heldTransactionsReady", network: "mainnet" });
+      emit({ kind: "heldTransactionsReady", network: "testnet" });
+      expect(takeHeldTransactions).toHaveBeenCalledTimes(1);
+      finish([{ walletId: "w", txid: "first" }]);
+      await vi.waitFor(() => expect(receivedNow().map((payment) => payment.txid)).toEqual(["next", "first"]));
+      expect(takeHeldTransactions).toHaveBeenCalledTimes(2);
+      expect(toast).not.toHaveBeenCalled();
+    } finally {
+      stopToasts();
+      resetReceived();
+    }
+  });
+
+  it("refreshes the active wallet list on a wallet load signal during open", async () => {
+    const client = new QueryClient();
+    client.setQueryData(keys.wallets, []);
+    let emit: (event: AppEvent) => void = () => undefined;
+    const fake = { onEvent: async (listen: typeof emit) => ((emit = listen), () => undefined) } as unknown as Backend;
+    await bridged(fake, client, "testnet");
+    emit({ kind: "walletsChanged", network: "mainnet" });
+    expect(client.getQueryState(keys.wallets)?.isInvalidated).toBe(false);
+    emit({ kind: "walletsChanged", network: "testnet" });
+    expect(client.getQueryState(keys.wallets)?.isInvalidated).toBe(true);
   });
 
   it("clears cached Shielded details immediately when only mixing stays unlocked", async () => {

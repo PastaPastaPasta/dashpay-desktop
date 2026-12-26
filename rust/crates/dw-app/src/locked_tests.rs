@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use tauri::{Listener, Manager};
 
 use crate::api;
-use crate::bridge::{EVENT, TauriSink};
+use crate::bridge::{AppEvent, EVENT, TauriSink};
 use crate::ipc_tests::Demo;
 use crate::locked::{self, ALLOWED};
 use crate::state::{AppState, SessionSlot};
@@ -353,7 +353,93 @@ fn renderer_receives_only_safe_wallet_signals_through_a_lock() {
             json!({ "kind": "notice", "network": "regtest", "code": "spvError", "detail": "" }),
         ]
     );
+    let args = json!({ "network": "regtest" });
+    assert!(refused(&demo.call("take_held_transactions", args.clone())));
     demo.ok("unlock", json!({ "passphrase": "typed" }));
+    assert_eq!(
+        demo.ok("take_held_transactions", json!({ "network": "testnet" })),
+        json!([])
+    );
+    assert_eq!(
+        demo.ok("take_held_transactions", args.clone()),
+        json!([{ "walletId": wallet.to_string(), "txid": txid.to_string() }])
+    );
+    assert_eq!(demo.ok("take_held_transactions", args), json!([]));
     assert_eq!(receive(), expected);
     demo.handle().unlisten(listener);
+}
+
+#[test]
+fn a_payment_queued_before_lock_waits_for_unlock() {
+    let (demo, id) = unlocked();
+    let state = demo.handle().state::<AppState>();
+    let session = state.session_for_lock().unwrap();
+    let wallet_id = session.wallet_infos().unwrap()[0].wallet_id;
+    let txid = Txid::from_byte_array([7; 32]);
+    let (sent, seen) = std::sync::mpsc::channel::<Value>();
+    let (release, paused) = std::sync::mpsc::channel();
+    let paused = std::sync::Mutex::new(paused);
+    let listener = demo.handle().listen(EVENT, move |event| {
+        let event: Value = serde_json::from_str(event.payload()).unwrap();
+        let stall = event["network"] == "testnet" && event["running"] == true;
+        sent.send(event).unwrap();
+        if stall {
+            paused
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap();
+        }
+    });
+    let sink = TauriSink::new(demo.handle().clone(), Arc::clone(&state.memory)).unwrap();
+    let marker = |running| EngineEvent::SpvStateChanged {
+        network: DashNetwork::Testnet,
+        running,
+    };
+    let receive = || seen.recv_timeout(Duration::from_secs(10)).unwrap();
+    sink.emit(marker(true));
+    assert_eq!(receive()["running"], true);
+    sink.emit(EngineEvent::NewTransactions {
+        network: DashNetwork::Regtest,
+        wallet_id,
+        txids: vec![txid],
+        live: vec![txid],
+        catch_up: true,
+    });
+    let args = json!({ "network": "regtest" });
+    assert_eq!(demo.ok("take_held_transactions", args.clone()), json!([]));
+    session.vault().lock();
+    sink.emit(marker(false));
+    release.send(()).unwrap();
+    assert_eq!(
+        receive(),
+        json!({ "kind": "spvStateChanged", "network": "testnet", "running": false })
+    );
+    assert!(refused(&demo.call("take_held_transactions", args.clone())));
+    demo.ok("unlock", json!({ "passphrase": "typed" }));
+    assert_eq!(
+        demo.ok("take_held_transactions", args),
+        json!([{ "walletId": id, "txid": txid.to_string() }])
+    );
+    demo.handle().unlisten(listener);
+}
+
+#[test]
+fn opening_a_network_can_refresh_wallets_without_publishing_wallet_ids() {
+    let demo = Demo::new();
+    let load = AppEvent::WalletLoadChanged {
+        network: "regtest".into(),
+        wallet_id: "wallet-being-loaded".into(),
+        loaded: true,
+    };
+    let event = locked::event(demo.handle(), load.clone()).unwrap();
+    assert_eq!(
+        serde_json::to_value(event).unwrap(),
+        json!({ "kind": "walletsChanged", "network": "regtest" })
+    );
+    demo.open();
+    assert_eq!(
+        serde_json::to_value(locked::event(demo.handle(), load.clone()).unwrap()).unwrap(),
+        serde_json::to_value(load).unwrap()
+    );
 }

@@ -50,6 +50,8 @@ export function invalidationsFor(event: AppEvent): QueryKey[] | "all" {
     // A seed attached to a loaded watch-only wallet is a `walletCreated` of the same id: its
     // DashPay status stops being watch-only, and no Platform signal says so while SPV is stopped
     // (BL-153 D19).
+    case "walletsChanged":
+      return [keys.wallets, keys.restoreStatus, keys.scanHeightAll];
     case "walletCreated":
       return [keys.wallets, keys.dashpayStatus(event.walletId)];
     case "walletRemoved":
@@ -161,6 +163,7 @@ export function invalidationsFor(event: AppEvent): QueryKey[] | "all" {
       return [keys.backupsAll];
     // `newTransactions` is announced above (payments/received.ts), not read as a query.
     case "newTransactions":
+    case "heldTransactionsReady":
     case "receiveAddressChanged":
     case "moveProgress":
     case "appConnectProgress":
@@ -209,15 +212,19 @@ export function ofOtherNetwork(event: AppEvent, network: string): boolean {
 export async function bridgeEvents(backend: Backend, client: QueryClient, network: string): Promise<() => void> {
   // Payments already received by the bridge wait for a confirmed unlock to be looked up for the bell.
   const heldNews = new HeldNews();
+  let disposed = false;
+  let sessionVersion = 0;
   let draining = false;
   const drain = async () => {
     if (draining) return;
     draining = true;
     try {
-      while (!walletGateClosed() && heldNews.size > 0) {
+      while (!disposed && !walletGateClosed() && heldNews.size > 0) {
+        const session = sessionVersion;
         const { runs, overflowed } = heldNews.take();
         for (const [i, run] of runs.entries()) {
           const answer = walletGateClosed() ? "stale" : await announceReceived(backend, run.walletId, run.txids, LOOKUP_TIMEOUT_MS, false);
+          if (disposed || session !== sessionVersion) break;
           if (answer !== "stale") continue;
           // Locked again: what is left waits for the next unlock.
           heldNews.holdOlder(runs.slice(i).flatMap((r) => [...r.txids].reverse().map((txid) => ({ walletId: r.walletId, txid }))));
@@ -229,7 +236,30 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
       draining = false;
     }
   };
-  let disposed = false;
+  let pulling = false;
+  let pullRequested = false;
+  const removedDuringPull = new Set<string>();
+  const pullHeld = async () => {
+    pullRequested = true;
+    if (pulling || disposed || walletGateClosed()) return;
+    pulling = true;
+    try {
+      while (pullRequested && !disposed && !walletGateClosed()) {
+        pullRequested = false;
+        const session = sessionVersion;
+        removedDuringPull.clear();
+        const held = await backend.takeHeldTransactions?.(network).catch(() => []) ?? [];
+        if (disposed || session !== sessionVersion) continue;
+        for (const payment of held) {
+          if (!removedDuringPull.has(payment.walletId))
+            heldNews.hold(payment.walletId, [payment.txid]);
+        }
+        void drain();
+      }
+    } finally {
+      pulling = false;
+    }
+  };
   const readNotices = async () => {
     if (walletGateClosed()) return;
     const since = lockGeneration();
@@ -239,9 +269,12 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
     readBlocksMissed(notices, network);
   };
   const stopGateEffects = subscribeWalletGate(() => {
-    if (walletGateClosed()) heldNews.holdOlder(sealReceived());
-    else {
+    if (walletGateClosed()) {
+      moveEventsOverflowed();
+      heldNews.holdOlder(sealReceived());
+    } else {
       void drain();
+      void pullHeld();
       void readNotices().catch(() => undefined);
     }
   });
@@ -254,6 +287,10 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
   };
   const unsubscribe = await backend.onEvent((event) => {
     if (ofOtherNetwork(event, network)) return;
+    if (event.kind === "heldTransactionsReady") {
+      void pullHeld();
+      return;
+    }
     if (event.kind === "moveProgress") {
       recordMoveProgress(event);
       recordPlatformFundProgress(event);
@@ -283,6 +320,7 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
       confirmLockState(client, () => backend.lockStatus());
     }
     if (event.kind === "walletRemoved") {
+      if (pulling) removedDuringPull.add(event.walletId);
       heldNews.drop(event.walletId);
       forgetReceived(event.walletId);
       forgetUnsent(event.walletId);
@@ -297,6 +335,7 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
       client.removeQueries({ queryKey: keys.homePools(event.walletId) });
     }
     if (event.kind === "sessionOpened" || event.kind === "sessionClosed" || (event.kind === "vaultLockState" && event.state === "noVault")) {
+      sessionVersion++;
       heldNews.clear();
       forgetReceived();
       forgetUnsent();
@@ -434,6 +473,7 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
   });
   // A finished transfer leaves the unfinished list and joins the Shielded balance.
   const stopRecovery = onRecoverySettled(() => void client.invalidateQueries({ queryKey: keys.dashpayAll }));
+  void pullHeld();
   void readNotices().catch(() => undefined);
   return () => {
     disposed = true;
