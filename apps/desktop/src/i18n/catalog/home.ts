@@ -32,6 +32,12 @@ export const home = {
     some: "One address couldn't be changed yet. Try again in a moment.",
     notReady: "Your address isn't ready yet. Unlock the wallet, let it finish syncing, and try again.",
   },
+  /** A payment from the Shielded balance (a swap's deposit, a merchant's payment) that was not sent after its Dash had moved to the Dash wallet, as when the app was closed in between. The title stands on a phone's row alone, the rest in the sheet it opens. */
+  unsentPayment: {
+    title: "A payment wasn't sent",
+    arrived: "The Dash moved from your Shielded balance is in your Dash wallet. Your next payment can use it.",
+    coming: "The Dash moved from your Shielded balance is on its way to your Dash wallet. Your next payment can use it.",
+  },
   /** The hero's line above the balance. */
   sync: {
     syncing: "Syncing, balance may change",

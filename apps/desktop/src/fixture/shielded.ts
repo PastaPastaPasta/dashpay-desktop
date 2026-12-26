@@ -136,9 +136,9 @@ export interface ShieldedWorld {
   /** A payment authorised now signs with a lease's own key, whatever the vault's state: a move plans at most
    * `MAX_TRANSITIONS_OWN_KEY` transitions (`ceilingOf`). */
   ownKey?: boolean;
-  /** The withdrawals made for a gift card payment (the engine's `shielded-purchase:` links), by activity row;
-   * `arrived` once the Dash wallet can spend what it brought. */
-  purchases?: (PurchaseIntent & { activity: string; brings: number; arrived?: boolean })[];
+  /** The withdrawals made for a payment (the engine's `shielded-purchase:` links), by activity row;
+   * `arrived` once the Dash wallet can spend what it brought; `maybePaid` once the payment may have been sent. */
+  purchases?: (PurchaseIntent & { activity: string; address: string; at: number; brings: number; arrived?: boolean; maybePaid?: boolean })[];
   /** Every quote of a move out of the pool is refused so, as the engine refuses one (its code and data). */
   quoteRefusal?: { code: string; data?: unknown };
 }
@@ -274,7 +274,7 @@ function addRow(s: ShieldedWorld, row: Omit<ShieldedActivity, "id" | "createdAt"
 /** Links the withdrawals added since `s` had `rows` rows to `purchase`, as the engine's dispatch hook does. */
 function linkPurchase(s: ShieldedWorld, purchase: PurchaseIntent | null | undefined, rows: number) {
   const made = s.activity.slice(0, s.activity.length - rows).filter((a) => a.kind === "withdrawal");
-  if (purchase) s.purchases = [...(s.purchases ?? []), ...made.map((a) => ({ ...purchase, activity: a.id, brings: Number(BigInt(a.credits) / CREDITS_PER_DUFF) }))];
+  if (purchase) s.purchases = [...(s.purchases ?? []), ...made.map((a) => ({ ...purchase, activity: a.id, address: a.counterparty ?? "", at: Math.floor(Date.now() / 1000), brings: Number(BigInt(a.credits) / CREDITS_PER_DUFF) }))];
 }
 
 const grantFor = (credits: bigint) => ({ maxDuffs: 0, maxCredits: String(credits) });
@@ -1106,7 +1106,7 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     }
     return (s.purchases ?? [])
       .filter((p) => p.provider === provider && p.order === order && s.activity.some((a) => a.id === p.activity && a.status !== "failed"))
-      .map((p) => ({ duffs: p.duffs, brings: p.brings, arriving: !p.arrived }));
+      .map((p) => ({ id: p.activity, address: p.address, at: p.at, duffs: p.duffs, brings: p.brings, arriving: !p.arrived, maybePaid: p.maybePaid ?? false }));
   },
   stop_purchase_moves: ({ walletId, provider, order }: { walletId: string; provider: string; order: string }, ctx: Ctx): null => {
     const s = shieldedOf(ctx, walletId, "stop_purchase_moves");

@@ -368,7 +368,7 @@ pub(crate) const UNLOCK_FEE: u64 =
 
 /// How long before a withdrawal was recorded its unlock may read: a block's
 /// time may run behind the device's clock.
-const UNLOCK_BEFORE_SECS: u64 = 7_200;
+pub(crate) const CLOCK_SKEW_SECS: u64 = 7_200;
 
 /// An asset unlock output paying the wallet.
 #[derive(Debug, Clone)]
@@ -422,7 +422,7 @@ impl Claim {
         amount
             && self.script == u.script
             && u.time
-                .is_none_or(|t| self.at <= t.saturating_add(UNLOCK_BEFORE_SECS))
+                .is_none_or(|t| self.at <= t.saturating_add(CLOCK_SKEW_SECS))
     }
 }
 
