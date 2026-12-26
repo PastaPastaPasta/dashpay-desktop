@@ -1156,6 +1156,11 @@ fn describe_rule_change_names_its_taker_first() {
     use dpp::data_contract::associated_token::token_configuration_item::TokenConfigurationChangeItem as Change;
     use dpp::data_contract::associated_token::token_configuration_localization::TokenConfigurationLocalization;
     use dpp::data_contract::associated_token::token_configuration_localization::v0::TokenConfigurationLocalizationV0;
+    use dpp::data_contract::associated_token::token_perpetual_distribution::TokenPerpetualDistribution;
+    use dpp::data_contract::associated_token::token_perpetual_distribution::distribution_function::DistributionFunction;
+    use dpp::data_contract::associated_token::token_perpetual_distribution::distribution_recipient::TokenDistributionRecipient as To;
+    use dpp::data_contract::associated_token::token_perpetual_distribution::reward_distribution_type::RewardDistributionType;
+    use dpp::data_contract::associated_token::token_perpetual_distribution::v0::TokenPerpetualDistributionV0;
     use dpp::data_contract::change_control_rules::authorized_action_takers::AuthorizedActionTakers as Who;
     use dpp::state_transition::batch_transition::batched_transition::token_config_update_transition::{
         TokenConfigUpdateTransition, v0::TokenConfigUpdateTransitionV0,
@@ -1218,6 +1223,31 @@ fn describe_rule_change_names_its_taker_first() {
         assert_eq!(rows[1], ("Change".into(), text));
         assert_eq!(rows.len(), 2);
     }
+    let perpetual = |to| {
+        TokenPerpetualDistribution::V0(TokenPerpetualDistributionV0 {
+            distribution_type: RewardDistributionType::BlockBasedDistribution {
+                interval: 100,
+                function: DistributionFunction::FixedAmount { amount: 5 },
+            },
+            distribution_recipient: to,
+        })
+    };
+    for (to, who) in [
+        (To::ContractOwner, "The contract's owner"),
+        (To::Identity(id(RECIPIENT)), other.as_str()),
+        (To::EvonodesByParticipation, "Evonodes"),
+    ] {
+        let rows = rows(Change::PerpetualDistribution(Some(perpetual(to))));
+        assert_eq!(rows[0], ("Who gets it".into(), who.into()));
+        assert_eq!(rows[1].0, "Change");
+    }
+    assert_eq!(
+        rows(Change::PerpetualDistribution(None)),
+        [(
+            "Change".to_owned(),
+            "PerpetualDistribution(None)".to_owned()
+        )]
+    );
     assert_eq!(
         rows(Change::MaxSupply(Some(7))),
         [("Change".to_owned(), "MaxSupply(Some(7))".to_owned())]
@@ -1257,6 +1287,19 @@ fn token_base(contract_id: Identifier) -> dpp::state_transition::batch_transitio
         token_id: id(41),
         using_group_info: None,
     })
+}
+
+/// A short text is shown whole, with a sign of its own in it too.
+#[test]
+fn text_rows_say_whether_all_of_a_text_is_shown() {
+    use super::super::app_sign_describe::text_rows;
+    for (note, whole) in [
+        ("rent \u{FFFD} May", true),
+        ("rent\nMay", true),
+        ("rent\u{200B}May", false),
+    ] {
+        assert_eq!(text_rows("Public note", note, 256, false).1, whole);
+    }
 }
 
 #[test]

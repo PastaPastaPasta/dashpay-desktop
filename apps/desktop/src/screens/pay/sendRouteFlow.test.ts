@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { SendRouteView } from "../../api/generated/types";
 import { fakeVault } from "../../tools/testApi";
 import { appError } from "../../onboarding/testWorld";
-import { autoRefusalText, finishCap, routeErrorText, routeOpen, routeProgress, routeText, SendRouteFlow, type SendRouteApi } from "./sendRouteFlow";
+import { autoRefusalText, finishCap, refusesFigures, routeErrorText, routeOpen, routeProgress, routeText, routeWaitsForSync, SendRouteFlow, type SendRouteApi } from "./sendRouteFlow";
 
 const view = (state: SendRouteView["state"], source: SendRouteView["source"] = "platform"): SendRouteView => ({
   id: "r1",
@@ -26,7 +26,36 @@ const view = (state: SendRouteView["state"], source: SendRouteView["source"] = "
 const amount = (d: number) => `${d / 1e8} tDASH`;
 const refused = (reason: string) => appError("send.route_refused", { kind: "reason", reason });
 
+describe("a refusal of the figures", () => {
+  it("is one of the total or the Dash wallet's coins; not of the network, the sync, another payment or another balance", () => {
+    const changed = (reason: string) => appError("send.route_refused", { kind: "reason", reason });
+    const codes = ["platform.grant_invalid", "platform.grant_exceeded", "send.grant_invalid", "send.grant_exceeded", "shielded.coins_changed", "shielded.funding_insufficient", "shielded.coins_locked", "shielded.too_many_inputs"] as const;
+    for (const e of [...codes.map((c) => appError(c)), changed("changed")]) expect(refusesFigures(e), e.code).toBe(true);
+    const others = ["platform.unavailable", "platform.timeout", "platform.feature_off", "platform.broadcast_unknown", "platform.lease_revoked", "platform.sync_not_ready", "shielded.not_synced", "shielded.shield_pending", "shielded.move_running", "shielded.spend_pending", "platform.insufficient_credits", "shielded.insufficient_funds", "shielded.too_many_notes", "vault.locked", "internal"] as const;
+    for (const e of [...others.map((c) => appError(c)), changed("open"), new Error("lost"), null, undefined]) expect(refusesFigures(e), JSON.stringify(e)).toBe(false);
+  });
+});
+
 describe("two-step payment words", () => {
+  it("says that the sync stopped while the first step is on its way, or may be", () => {
+    const off = (v: SendRouteView) => routeText(v, amount, true, true);
+    const shows = "Not paid yet. The Dash for this payment may be on its way to your Dash wallet. If it is, it shows once the sync runs, and the payment goes on by itself or when you choose Resume. To start the sync again, restart the app.";
+    const moving = view({ kind: "moving" }, "shielded");
+    expect(off(moving)).toBe(shows);
+    expect(off({ ...moving, auto: { kind: "armed" } })).toBe(shows);
+    expect(off({ ...moving, step1Known: false })).toBe(shows);
+    expect(routeProgress({ ...moving, auto: { kind: "armed" } }, { credits: String, duffs: String, chain: "Dash", unit: "tDASH" } as never, true)).toEqual({ kind: "stopped", text: shows, resume: false, ended: false });
+    // The Dash is there, and the payment would go by itself: not without the sync either.
+    const armed = { ...view({ kind: "ready" }, "shielded"), arrivedDuffs: 25_001_000, auto: { kind: "armed" } as const };
+    const there = "Not paid yet. The Dash for this payment is in your Dash wallet. The payment goes on by itself once the sync runs, or when you choose Resume. To start the sync again, restart the app.";
+    expect(off(armed)).toBe(there);
+    expect(routeProgress(armed, { credits: String, duffs: String, chain: "Dash", unit: "tDASH" } as never, true)).toEqual({ kind: "stopped", text: there, resume: false, ended: false });
+    expect([moving, armed, { ...armed, auto: { kind: "off" } as const }, view({ kind: "sent", txid: "ab" })].map(routeWaitsForSync)).toEqual([true, true, false, false]);
+    // Waiting for the user, or over: the sync has no say.
+    for (const state of [{ kind: "ready" }, { kind: "sent", txid: "ab" }, { kind: "notMoved" }] as const)
+      expect(off({ ...view(state), arrivedDuffs: 25_001_000 })).toBe(routeText({ ...view(state), arrivedDuffs: 25_001_000 }, amount));
+  });
+
   it("says each state, and that a cancel keeps moved funds in the Dash wallet", () => {
     expect(routeText(view({ kind: "moving" }), amount)).toBe("Payment pending. This can take a few minutes.");
     expect(routeText({ ...view({ kind: "ready" }), arrivedDuffs: 25_001_000 }, amount)).toBe("Resume this payment to send it to the recipient.");

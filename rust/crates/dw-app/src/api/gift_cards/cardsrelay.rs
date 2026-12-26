@@ -12,7 +12,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
-use super::logo;
+use super::{CardsRelayNetwork, logo};
 use crate::error::AppError;
 
 pub(super) const STAGING: &str = "https://api-staging1.cardsrelay.com/";
@@ -52,6 +52,12 @@ pub(super) enum CrError {
 }
 
 impl CrError {
+    /// CardsRelay takes no payment on the network the order asked for.
+    pub fn refuses_network(&self) -> bool {
+        matches!(self, Self::Declined { code, fields, .. }
+            if code == "VALIDATION_ERROR" && fields.get("network").is_some())
+    }
+
     pub fn into_app(self) -> AppError {
         let fail = |m: &'static str| AppError::invalid_argument(m);
         match self {
@@ -160,6 +166,11 @@ fn long_text(value: &Value) -> Option<String> {
     Some(text)
 }
 
+/// The address of a page the catalogue points to.
+fn page(url: &Value) -> Option<String> {
+    long_text(url).filter(|url| url.starts_with("https://") && !url.contains(char::is_whitespace))
+}
+
 /// A field CardsRelay may send as `null`: read as its default.
 fn nullable<'de, D: serde::Deserializer<'de>, T: Default + Deserialize<'de>>(d: D) -> Result<T, D::Error> {
     Option::<T>::deserialize(d).map(Option::unwrap_or_default)
@@ -204,6 +215,8 @@ pub(super) struct CatalogEntry {
     pub terms_url: Value,
     #[serde(default)]
     pub redeem_instructions: Value,
+    #[serde(default)]
+    pub redeem_instructions_url: Value,
     #[serde(default, deserialize_with = "nullable")]
     pub enabled: bool,
     #[serde(default)]
@@ -245,16 +258,16 @@ impl CatalogEntry {
 
     /// The card's terms, else the address of a page with them.
     pub fn terms(&self) -> Option<String> {
-        let page = || long_text(&self.terms_url).filter(|url| url.starts_with("https://") && !url.contains(char::is_whitespace));
-        long_text(&self.terms).or_else(page)
+        long_text(&self.terms).or_else(|| page(&self.terms_url))
     }
 
-    /// How to redeem the card; `None` for the sentence CardsRelay gives a card
-    /// it has no steps for, which only points to the merchant.
+    /// How to redeem the card, else the address of a page that says: the
+    /// sentence CardsRelay gives a card it has no steps for only points there.
     pub fn instructions(&self) -> Option<String> {
-        long_text(&self.redeem_instructions).filter(|text| {
+        let steps = long_text(&self.redeem_instructions).filter(|text| {
             !(text.starts_with("To redeem, follow ") && text.ends_with(" redemption instructions and terms and conditions."))
-        })
+        });
+        steps.or_else(|| page(&self.redeem_instructions_url))
     }
 
     pub fn orderable(&self) -> bool {
@@ -356,6 +369,8 @@ pub(super) struct OrderResponse {
     #[serde(default, deserialize_with = "nullable")]
     pub payment_urls: HashMap<String, String>,
     #[serde(default)]
+    pub network: Option<String>,
+    #[serde(default)]
     pub expires_at: Option<String>,
     #[serde(default)]
     pub refund_address: Option<String>,
@@ -368,8 +383,17 @@ pub(super) struct OrderResponse {
 }
 
 impl OrderResponse {
-    pub fn dash_payment_uri(&self) -> Option<&str> {
-        self.payment_urls.get("DASH.DASH").map(String::as_str)
+    pub fn payment_uri(&self, network: CardsRelayNetwork) -> Option<&str> {
+        let key = match network {
+            CardsRelayNetwork::Core => "DASH.DASH",
+            CardsRelayNetwork::Shielded => "DASH.SHIELDED",
+        };
+        self.payment_urls.get(key).map(String::as_str)
+    }
+
+    /// The order is to be paid on `network`. One that names none is a Core one.
+    pub fn is_on(&self, network: CardsRelayNetwork) -> bool {
+        self.network.as_deref().unwrap_or("core") == network.name()
     }
 
     pub fn states_price(&self) -> bool {
@@ -444,14 +468,18 @@ impl CardsRelay {
         merchant_id: &str,
         cents: u32,
         refund_address: &str,
+        network: CardsRelayNetwork,
     ) -> Result<OrderResponse, CrError> {
-        let body = json!({
+        let mut body = json!({
             "merchantId": merchant_id,
             "fiatCurrency": "USD",
             "cryptoCurrency": "DASH",
             "fiatAmount": super::cents_text(cents),
             "refundAddress": refund_address,
         });
+        if network == CardsRelayNetwork::Shielded {
+            body["network"] = json!(network.name());
+        }
         self.send(Method::POST, &["gift-cards"], Some(access), Some(idempotency_key), Some(body))
             .await
     }
@@ -603,6 +631,26 @@ mod tests {
     }
 
     #[test]
+    fn a_shielded_order_reads_its_network_and_invoice() {
+        let order = |network: &str| -> OrderResponse {
+            serde_json::from_str(&format!(
+                r#"{{"id":"0b8f","status":"unpaid"{network},
+                "paymentUrls":{{"DASH.SHIELDED":"dash:tdash1z?amount=1.2345"}}}}"#
+            ))
+            .unwrap()
+        };
+        let shielded = order(r#","network":"shielded""#);
+        assert!(shielded.is_on(CardsRelayNetwork::Shielded) && !shielded.is_on(CardsRelayNetwork::Core));
+        assert_eq!(shielded.payment_uri(CardsRelayNetwork::Shielded), Some("dash:tdash1z?amount=1.2345"));
+        assert_eq!(shielded.payment_uri(CardsRelayNetwork::Core), None);
+        for core in ["", r#","network":"core""#, r#","network":null"#] {
+            assert!(order(core).is_on(CardsRelayNetwork::Core), "{core}");
+            assert!(!order(core).is_on(CardsRelayNetwork::Shielded), "{core}");
+        }
+        assert!(!order(r#","network":"other""#).is_on(CardsRelayNetwork::Core));
+    }
+
+    #[test]
     fn an_order_reads_its_expiry_and_invoice() {
         let order: OrderResponse = serde_json::from_str(
             r#"{"id":"0b8f","status":"unpaid","paymentCryptoAmount":"1.2345","paymentFiatAmount":"47.50",
@@ -610,7 +658,7 @@ mod tests {
             "expiresAt":"2026-11-18T15:30:00Z","refundAddress":"yXXX"}"#,
         )
         .unwrap();
-        assert_eq!(order.dash_payment_uri(), Some("dash:yXXX?amount=1.2345"));
+        assert_eq!(order.payment_uri(CardsRelayNetwork::Core), Some("dash:yXXX?amount=1.2345"));
         assert_eq!(order.expires_at_secs(), Some(1_795_015_800));
         assert_eq!(order.savings, Some(500));
     }
@@ -631,6 +679,11 @@ mod tests {
         }));
         assert_eq!(pointed.terms().as_deref(), Some("https://example.com/terms"));
         assert_eq!(pointed.instructions(), None, "a sentence that gives no steps");
+        let linked = entry(json!({
+            "redeemInstructions": "To redeem, follow Adam & Eve's redemption instructions and terms and conditions.",
+            "redeemInstructionsUrl": "https://example.com/redeem",
+        }));
+        assert_eq!(linked.instructions().as_deref(), Some("https://example.com/redeem"));
         let blank = entry(json!({ "terms": "\u{0}  \u{0}", "termsUrl": "https://example.com/terms" }));
         assert_eq!(blank.terms().as_deref(), Some("https://example.com/terms"), "a blank text gives way to the address");
         let long = entry(json!({ "terms": "a".repeat(MAX_LONG_TEXT + 1) })).terms().unwrap();
@@ -652,6 +705,7 @@ mod tests {
             terms: Value::Null,
             terms_url: Value::Null,
             redeem_instructions: Value::Null,
+            redeem_instructions_url: Value::Null,
             enabled: true,
             savings_percentage: None,
             delivery: None,

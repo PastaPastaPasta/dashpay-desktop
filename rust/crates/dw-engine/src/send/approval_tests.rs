@@ -124,6 +124,119 @@ fn an_approval_is_of_the_payees_and_amounts_and_its_cap_bounds_the_rest() {
     prepare(&f, &d, &grant).unwrap();
 }
 
+fn less_fee(amount: u64) -> Recipient {
+    Recipient {
+        subtract_fee_from_amount: true,
+        ..pay(FOREIGN, amount)
+    }
+}
+
+/// With the fee taken out of the amount, the coins and the fee rate change
+/// what the payee gets: an approval signs only the amount its review said,
+/// though the payment leaves the wallet no poorer, and stays unused.
+#[test]
+fn an_approval_signs_only_the_amount_the_payee_was_said_to_get() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    let d = f.draft(vec![less_fee(AMOUNT)]);
+    let approved = terms(&f, &d);
+    let grant = f.terms_grant(&approved, COIN);
+    let refused = |what: &str| {
+        let now = terms(&f, &d);
+        assert_ne!(now.amount, approved.amount, "{what}");
+        assert_ne!(now.id, approved.id, "{what}");
+        assert!(
+            matches!(
+                send_failure(prepare(&f, &d, &grant)),
+                SendFailure::GrantInvalid
+            ),
+            "{what}"
+        );
+        assert!(live(&f, &grant), "{what}: a refusal keeps the grant");
+        assert!(f.reserved().is_empty(), "{what}");
+    };
+    d.set_fee(FeeMode::PerKb(MAX_FEE_PER_KB)).unwrap();
+    refused("a higher fee rate");
+    d.set_fee(FeeMode::PerKb(MIN_FEE_PER_KB)).unwrap();
+    refused("a lower fee rate");
+    d.set_fee(FeeMode::PerKb(RECOMMENDED_FEE_PER_KB)).unwrap();
+    assert_eq!(terms(&f, &d), approved);
+
+    // The draft is as it was approved, and a coin that came meanwhile pays
+    // it with no change: a smaller fee, so more for the payee.
+    let exact = f.credit(2, AMOUNT);
+    refused("another coin");
+    f.engine
+        .block_on(f.session.lock_outpoints(f.wallet, vec![exact]))
+        .unwrap();
+
+    let paid = prepare(&f, &d, &grant).unwrap();
+    assert_eq!(paid.summary().total_sent, approved.amount);
+}
+
+/// A payment is never named without what each payee gets.
+#[test]
+fn a_payment_missing_a_payees_amount_has_no_id() {
+    let network = dashcore::Network::Regtest;
+    let to = vec![pay(FOREIGN, AMOUNT), pay(&elsewhere(), AMOUNT)];
+    let recipients = validate_recipients(to, network).unwrap();
+    let id = |received: &[u64]| {
+        super::super::approval::payment_id(
+            network,
+            &WalletId([1; 32]),
+            &recipients,
+            received,
+            None,
+            &ChangeTarget::Auto,
+            None,
+        )
+    };
+    assert!(matches!(id(&[AMOUNT]), Err(EngineError::Internal(_))));
+    let named = id(&[AMOUNT, AMOUNT]).unwrap();
+    assert_eq!(id(&[AMOUNT, AMOUNT, 0]).unwrap(), named);
+    assert_ne!(id(&[AMOUNT, AMOUNT - 1]).unwrap(), named);
+}
+
+/// So does a lease made from it, and so is each payee's own amount: the
+/// same total split otherwise is another payment.
+#[test]
+fn a_lease_signs_only_what_each_payee_was_said_to_get() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    let d = f.draft(vec![less_fee(AMOUNT), pay(&elsewhere(), AMOUNT)]);
+    let approved = terms(&f, &d);
+    let lease = (f.engine)
+        .block_on(f.session.begin_lease(
+            f.wallet,
+            FlowKind::ContactPayment,
+            &[f.terms_grant(&approved, COIN)],
+        ))
+        .unwrap();
+    d.set_fee(FeeMode::PerKb(MAX_FEE_PER_KB)).unwrap();
+    assert!(matches!(
+        send_failure(prepare(&f, &d, &lease.id_string())),
+        SendFailure::GrantInvalid
+    ));
+    d.set_fee(FeeMode::PerKb(RECOMMENDED_FEE_PER_KB)).unwrap();
+    d.set_recipients(vec![
+        pay(FOREIGN, AMOUNT),
+        Recipient {
+            subtract_fee_from_amount: true,
+            ..pay(&elsewhere(), AMOUNT)
+        },
+    ])
+    .unwrap();
+    assert_eq!(terms(&f, &d).amount, approved.amount);
+    assert!(matches!(
+        send_failure(prepare(&f, &d, &lease.id_string())),
+        SendFailure::GrantInvalid
+    ));
+    d.set_recipients(vec![less_fee(AMOUNT), pay(&elsewhere(), AMOUNT)])
+        .unwrap();
+    let paid = prepare(&f, &d, &lease.id_string()).unwrap();
+    assert_eq!(paid.summary().total_sent, approved.amount);
+}
+
 /// A grant that names no payment signs none here, held as a lease or not;
 /// the engine's own flows still take it.
 #[test]
@@ -360,10 +473,6 @@ fn terms_say_whom_a_payment_pays() {
 fn the_amount_said_is_of_the_payment_the_approval_names() {
     let f = fixture(false);
     f.credit(1, COIN);
-    let less_fee = |amount| Recipient {
-        subtract_fee_from_amount: true,
-        ..pay(FOREIGN, amount)
-    };
     let d = f.draft(vec![less_fee(AMOUNT)]);
     let approved = terms(&f, &d);
     assert!(approved.amount < AMOUNT && approved.amount > AMOUNT - FEE_ROOM);
@@ -398,27 +507,34 @@ fn a_payment_whose_fee_is_not_known_has_no_terms() {
     assert!(terms(&f, &d).amount < AMOUNT);
 }
 
-/// A payment named by its address before its draft exists is the draft's.
-/// Only what the payee gets, with the fee taken out, is not known yet.
+/// A payment named by its address before its draft exists is the draft's:
+/// with the fee taken out of it, only for what the payee gets.
 #[test]
 fn an_address_payments_terms_are_its_drafts() {
     let f = fixture(false);
     f.credit(1, COIN);
-    for subtract_fee_from_amount in [false, true] {
-        let d = f.draft(vec![Recipient {
-            subtract_fee_from_amount,
-            ..pay(FOREIGN, AMOUNT)
-        }]);
-        let named = (f.session)
-            .address_terms(f.wallet, FOREIGN, AMOUNT, subtract_fee_from_amount)
-            .unwrap();
-        let mut of_draft = terms(&f, &d);
-        assert_eq!(of_draft.amount < AMOUNT, subtract_fee_from_amount);
-        of_draft.amount = AMOUNT;
-        assert_eq!(named, of_draft);
+    let named = |received| {
+        (f.session)
+            .address_terms(f.wallet, FOREIGN, AMOUNT, received)
+            .unwrap()
+    };
+    let on_top = terms(&f, &f.draft(vec![pay(FOREIGN, AMOUNT)]));
+    assert_eq!(on_top.amount, AMOUNT);
+    assert_eq!(named(None), on_top);
+    let less = terms(&f, &f.draft(vec![less_fee(AMOUNT)]));
+    assert!(less.amount < AMOUNT);
+    assert_eq!(named(Some(less.amount)), less);
+    for other in [less.amount - 1, less.amount + 1, AMOUNT] {
+        assert_ne!(named(Some(other)).id, less.id);
+    }
+    for never in [0, AMOUNT + 1] {
+        assert!(matches!(
+            (f.session).address_terms(f.wallet, FOREIGN, AMOUNT, Some(never)),
+            Err(EngineError::InvalidArgument(_))
+        ));
     }
     assert!(matches!(
-        send_failure(f.session.address_terms(f.wallet, "nope", AMOUNT, false)),
+        send_failure(f.session.address_terms(f.wallet, "nope", AMOUNT, None)),
         SendFailure::InvalidAddress { index: 0 }
     ));
 }

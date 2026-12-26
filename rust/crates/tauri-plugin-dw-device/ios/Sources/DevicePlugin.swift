@@ -648,7 +648,8 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
   }
 
   /// The share sheet; answers "shared" and which activity it was when the user completed one,
-  /// "cancelled" otherwise. Copy and Print complete too: only the activity says where it went.
+  /// "failed" when a chosen one ended with an error, "cancelled" otherwise. Copy and Print complete too:
+  /// only the activity says where it went.
   @objc public func share(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(ShareArgs.self)
     var items: [Any] = []
@@ -677,10 +678,13 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
       sheet.popoverPresentationController?.sourceRect = CGRect(
         x: root.view.bounds.midX, y: root.view.bounds.midY, width: 0, height: 0)
       sheet.completionWithItemsHandler = { activity, completed, _, error in
-        var reply = ["outcome": completed ? "shared" : "cancelled"]
-        // One that failed on the way may have sent the file or not: not named, it counts as neither.
-        if error == nil, let activity = activity { reply["activity"] = activity.rawValue }
-        invoke.resolve(reply)
+        // Closed without a choice: nothing left the phone, whatever the error says.
+        guard let activity = activity else {
+          invoke.resolve(["outcome": completed ? "shared" : "cancelled"])
+          return
+        }
+        let outcome = error != nil ? "failed" : completed ? "shared" : "cancelled"
+        invoke.resolve(["outcome": outcome, "activity": activity.rawValue])
       }
       root.present(sheet, animated: true)
     }

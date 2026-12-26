@@ -91,6 +91,8 @@ export interface PhoneWorld {
   keyLost: boolean;
   /** No secure hardware: no app PIN and no device lock can be kept (`pin=noHardware`). */
   noHardware?: boolean;
+  /** Android 10: PIN wallets, but the phone's lock can't be asked. */
+  osTooOld?: boolean;
   /** PIN probe requests left that find the probe still out (`pinUnknown=<n>`). */
   pinUnknownReads?: number;
   /** Statuses left that can't say the PIN's length (`pinLengthUnread=<n>`). */
@@ -181,6 +183,21 @@ export function wayBackIn(world: World): "open" | "newPin" | "phrase" {
   return world.lock.state === "unlocked" && !phone.pinDestroyed && (phone.newPinStays || !everyPhraseBackedUp(world)) ? "newPin" : "phrase";
 }
 
+/** dw-app `start_over_allowed`: the phone lost a locked PIN wallet's key, and no phrase is backed up
+ * (the fixture has no `phraseOnly`, install mark or attempt of an earlier process). */
+export function startOverDue(world: World): boolean {
+  const { phone, lock } = world;
+  if (!phone?.pin || lock.state === "unlocked" || phone.pinDestroyed || phone.pinInvalidated !== true || lock.quickUnlockEnrolled) return false;
+  return lock.walletsWithSecrets.every((id) => (world.phraseBackups?.[id] ?? (world.phraseBackupsMigrated ? "pending" : null)) === "pending");
+}
+
+/** dw-app `earlier_backup`: of a locked wallet whose key is lost. */
+function earlierBackup({ lock, settings, wallets }: World, keyLost: boolean): Pick<DeviceUnlockStatus, "earlierBackup"> {
+  if (lock.state === "unlocked" || !keyLost) return {};
+  if (settings.backupsUnread) return { earlierBackup: "unknown" };
+  return settings.backups.some((b) => wallets.some((w) => w.summary.walletId === b.walletId)) ? { earlierBackup: "here" } : {};
+}
+
 const newPinDue = (world: World) => wayBackIn(world) === "newPin";
 
 /** Refuses a wallet that would go with the vault at its next lock, as dw-app's `adding_wallet`. */
@@ -195,22 +212,25 @@ export function deviceUnlockStatus(world: World): DeviceUnlockStatus {
   const phone = world.phone;
   const biometricUnlock = world.lock.encrypted && world.lock.quickUnlockEnrolled;
   if (!phone) return { available: false, reason: "notSupported", biometrics: false, protected: false, keyLost: false, biometricUnlock, pin: false, pinWaitSecs: null, pinAttemptsLeft: null, pinUnknown: false };
-  const secure = phone.lock !== "none" && !phone.noHardware;
+  const secure = phone.lock !== "none" && !phone.noHardware && !phone.osTooOld;
   const pin = phone.pin && world.lock.encrypted;
+  const keyLost = (phone.protected && phone.keyLost) || (pin && (phone.pinDestroyed || (phone.pinInvalidated === true && !biometricUnlock)));
   // `protected` stays true for a PIN wallet (docs/design/MOBILE-UNLOCK.md "App PIN (contract)"); the
   // fixture reads a destroyed PIN as `keyLost`, as nothing else in the status says so.
   return {
     available: secure,
-    reason: phone.noHardware ? "noHardware" : secure ? null : "noSecureLockScreen",
+    reason: phone.noHardware ? "noHardware" : phone.osTooOld ? "osTooOld" : secure ? null : "noSecureLockScreen",
     biometrics: phone.lock === "biometric",
     protected: (phone.protected || pin) && world.lock.encrypted,
-    keyLost: (phone.protected && phone.keyLost) || (pin && (phone.pinDestroyed || (phone.pinInvalidated === true && !biometricUnlock))),
+    keyLost,
     biometricUnlock,
     pin,
     pinWaitSecs: pin ? pinWait(world) : null,
     pinAttemptsLeft: pin && !phone.pinDestroyed && everyPhraseBackedUp(world) && phone.pinFailed > 0 ? PIN_ATTEMPTS - phone.pinFailed : null,
     ...(pin ? pinLengthRead(world) : {}),
     ...(newPinDue(world) ? { newPinDue: true } : {}),
+    ...(startOverDue(world) ? { startOverDue: true } : {}),
+    ...earlierBackup(world, keyLost),
     // Only what the probe already answered: a status never starts it.
     pinUnknown: phone.pinProbed !== true,
     ...(phone.pinProbed && phone.noHardware ? { pinReason: "noHardware" as const } : {}),
@@ -291,7 +311,7 @@ export function checkPin(world: World, pin: string) {
   if (wait !== null) throw { code: "app.pin_wait", message: "fixture: wait", data: { kind: "retryAfter", secs: wait } } satisfies AppError;
   // Not one digit fewer or more: it can't be this PIN, and it is not counted.
   if (isPinCredential(world.passphrase) && pin.length !== pinOf(world.passphrase).length) throw fail("app.pin_rejected", "fixture: this wallet's PIN has another length");
-  savePhraseBackups(world);
+  if (everyPhraseBackedUp(world)) savePhraseBackups(world);
   if (pinCredential(pin) === world.passphrase) {
     phone.pinFailed = 0;
     phone.pinWaitUntil = null;
@@ -335,7 +355,7 @@ function paymentPrompt(world: World, payload: Record<string, unknown>, prompt: D
 
 /** Whom a payment pays and how much: a contact by its username once a lookup found it with them, else by its short id. */
 function paidBy(world: World, to: PaymentTarget): { duffs: number; payees: string[] } {
-  if (to.kind === "address") return { duffs: to.amountDuffs, payees: [to.address] };
+  if (to.kind === "address") return { duffs: to.receivedDuffs ?? to.amountDuffs, payees: [to.address] };
   if (to.kind === "psbt") {
     const psbt = world.tools.psbts[to.psbt];
     const out = psbt?.outputs.filter((o) => !o.isMine) ?? [];
@@ -345,7 +365,7 @@ function paidBy(world: World, to: PaymentTarget): { duffs: number; payees: strin
   const contact = d?.contact && world.dashpay.contacts.find((c) => c.summary.contact === d.contact!.contact);
   const name = contact?.summary.username;
   const payees = contact ? [name && world.dashpay.provedNames?.[name] === contact.summary.contact ? `@${name}` : shortId(contact.summary.contact)] : (d?.recipients.map((r) => r.address) ?? []);
-  return { duffs: d?.recipients.reduce((n, r) => n + r.amount, 0) ?? 0, payees };
+  return { duffs: d ? to.receivedDuffs : 0, payees };
 }
 
 /** The commands that show the system prompt, with its text; `null` for none (the handler then
@@ -362,6 +382,8 @@ export function promptFor(world: World, cmd: string, payload: Record<string, unk
     case "replace_lost_pin":
     case "reveal_lost_phrase":
       return prompt && wayBackIn(world) === "newPin" ? { prompt, biometricOnly: false } : null;
+    case "start_over_with_pin":
+      return prompt && startOverDue(world) ? { prompt, biometricOnly: false } : null;
     case "create_vault_with_device":
     case "recover_with_device":
       return prompt ? { prompt, biometricOnly: false } : null;

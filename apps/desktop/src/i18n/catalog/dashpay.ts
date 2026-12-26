@@ -152,6 +152,9 @@ export const dashpay = {
     notSynced: "The wallet had not finished syncing.",
     grantExceeded: "The fee went above what you approved.",
     insufficientCredits: "The DashPay balance does not cover the username.",
+    /** A registration that waited, and whose name was gone when it was about to pay. */
+    nameTaken: "This username was taken. Nothing was paid.",
+    nameLocked: "This username is blocked. Nothing was paid.",
     unavailable: "The Dash network did not answer.",
     /** A paid failure of a registration from the Platform balance (C-funding F10): the engine
      * reports no amount, so the line names none. */
@@ -170,6 +173,10 @@ export const dashpay = {
      * with the same recovery phrase (C-funding F12): one payment, for that identity. */
     registeredElsewhere:
       "Another device with your recovery phrase used the same Shielded funds to create your DashPay identity first. You paid only once.",
+    /** The same while this wallet has not found that identity: under a button that looks for it
+     * again, or where a new registration was refused for it. */
+    registeredElsewhereMissing:
+      "Another device with your recovery phrase used the same Shielded funds to create your DashPay identity first. You paid only once. DashPay Desktop can't find that identity yet. Look for it again later, or use DashPay on the other device for now.",
     /** A Shielded-funded run whose readiness no longer held when it was about to pay. */
     shieldedNotReady: "Your Shielded balance can't pay right now. Nothing was spent. Try again in a moment.",
     /** A Shielded payment that was refused before it was sent. */
@@ -303,7 +310,8 @@ export const dashpay = {
     },
     watchOnly: "A watch-only wallet cannot join DashPay. Use a separate software wallet to join. Never enter your hardware wallet’s recovery words on this computer.",
     trezor: "Use a separate software wallet to join. Never enter your hardware wallet’s recovery words on this computer.",
-    "watchOnly@mobile": "A watch-only wallet cannot join DashPay. Use a separate software wallet to join. Never enter your hardware wallet’s recovery words on this device.",
+    /** Also for a wallet whose keys this phone lost, with a username under way. */
+    "watchOnly@mobile": "Add this wallet's keys to join DashPay or to finish joining. Never enter a hardware wallet's recovery words on this device.",
     joinedAs: "You have joined DashPay as {username}.",
     joined: "You have joined DashPay.",
     shieldedReadiness: {
@@ -472,6 +480,10 @@ export const dashpay = {
       checking: "Checking…",
       available: "Username available",
       contestOpen: "Someone else asked for this username.",
+      /** A name the network votes on whose vote takes no one new any more, or is over. */
+      voteClosed: "The vote on this username is closed. Choose another one.",
+      /** A name the network votes on, when the vote could not be read; a "Try again" button is under it. */
+      voteUnchecked: "The vote on this username couldn't be checked. Try again.",
       taken: "Username taken",
       alreadyOwned: "You already own this username",
       locked: "This username is blocked",
@@ -569,7 +581,13 @@ export const dashpay = {
     /** Why a name was refused for good. */
     nameFailure: {
       taken: "Username was taken by another user.",
-      contestOpen: "Another user requested it, and the network is voting on it.",
+      /** The vote on the name, which the sentence before names. */
+      contestOpen: "The vote closed before your request arrived.",
+      /** The same after a payment for the new identity, whose DashPay balance it went to. Home still says it once some
+       * of it was spent, so never that it is there now. */
+      contestOpenPaid: "The vote closed before your request arrived. Your payment, less fees, went to your DashPay balance.",
+      /** The same when an invitation paid for the new identity. */
+      contestOpenInvitation: "The vote closed before your request arrived. What the invitation paid, less fees, went to your DashPay balance.",
       locked: "The network blocked this username.",
       invalid: "This username is not valid.",
       credits: "The DashPay balance did not cover it.",
@@ -613,7 +631,8 @@ export const dashpay = {
       taken: "Username taken. Choose another one.",
       locked: "This username is blocked. Choose another one.",
       invalid: "This username is not valid.",
-      contestOpen: "The network is already voting on this username, and it can no longer be joined.",
+      /** Only for a registration that waited and stopped before it paid, by its own record. */
+      contestOpen: "The vote on this username is closed. Nothing was paid. Choose another one.",
       unreachable: "Could not reach the Dash network. Try again.",
       unlock: "Unlock the wallet and try again.",
       quoteChanged: "The fee changed. Review it and confirm again. Nothing was paid.",
@@ -1070,7 +1089,12 @@ export const dashpay = {
     title: "Sign in to an app",
     loading: "Checking this request with Platform…",
     app: {
+      // In every language the marks around {label} and {token} are “ and ”, here and below, as around a token's name in `signing.tokens`.
       claim: "“{label}” (name given by the app, not verified)",
+      /** Instead of `claim`, where the app's name can't be shown. The App ID stands below. */
+      nameless: "This app gives no readable name",
+      /** Such an app inside another sentence, by its shortened ID. */
+      byId: "App {id}",
       unverified: "DashPay Desktop can't tell which app sent this. Approve only if you just started signing in on that app's own website.",
       id: "App ID",
       copyId: "Copy App ID",
@@ -1113,12 +1137,13 @@ export const dashpay = {
     /** Under a binding when document writes may spend tokens, but the token name or cap isn't known
      * (contract fetch/parse failed, external token, mutable whole-contract, or group). */
     tokenCost: "This key can also spend tokens you hold. The funding limit doesn't apply to tokens.",
-    /** Under a binding whose document types declare fixed token costs. `charges` lists each token and
-     * its maximum per-action amount, e.g. "50 Yappr Points". */
-    tokenCostKnown: "This key can spend up to {charges} per action. The funding limit doesn't apply to tokens.",
-    /** Under a non-read-only whole-contract binding whose document types declare token costs now, and
-     * where a future contract update could add more. */
-    tokenCostKnownMutable: "This key can spend up to {charges} per action, and the contract can add more. The funding limit doesn't apply to tokens.",
+    /** Under a binding whose document types declare fixed token costs: a line of its own for each token follows
+     * (`tokenCostLine`), with the most of it that one action can spend. */
+    tokenCostKnown: "This key can spend tokens. The funding limit doesn't apply to them. At most, per action:",
+    /** The same, where a future update of the contract could add more. */
+    tokenCostKnownMutable: "This key can spend tokens, and the contract can add more. The funding limit doesn't apply to them. At most now, per action:",
+    /** One token under `tokenCostKnown`: "50 “Yappr Points”". The same marks as in `app.claim`. */
+    tokenCostLine: "{amount} “{token}”",
     /** Under the DashPay profile key's row, which is off until the user turns it on. */
     profileNote: "With this key, the app can change the addresses people pay you at.",
     /** As `cannot`, when the app asks for the DashPay profile key. */

@@ -6,6 +6,7 @@
 // - `split.example`: verified, three outputs;
 // - `unsigned.example`: not signed;
 // - `paid.example`: verified, already paid by this wallet;
+// - `wordy.example`: verified, the merchant answers the payment at length;
 // - `nack.example`: verified, the merchant does not acknowledge the payment;
 // - `expired.example`, `badsig.example`, `untrusted.example`, `mainnet.example`, `big.example`:
 //   the matching verification failure;
@@ -26,6 +27,8 @@ interface Template {
   memo: string | null;
   outputs: Bip70Output[];
   ack: "acknowledged" | "notAcknowledged";
+  /** The merchant's words with its answer; absent: a short thanks. */
+  ackMemo?: string;
 }
 
 const TEMPLATES: Record<string, Template> = {
@@ -42,6 +45,13 @@ const TEMPLATES: Record<string, Template> = {
   },
   "unsigned.example": { name: null, memo: "Invoice 19", outputs: [{ address: SHOP, amount: 4_200_000 }], ack: "acknowledged" },
   "paid.example": { name: "Example Shop Ltd", memo: "Order #A-1001", outputs: [{ address: SHOP, amount: 15_000_000 }], ack: "acknowledged" },
+  "wordy.example": {
+    name: "Example Shop Ltd",
+    memo: "Order #A-1044",
+    outputs: [{ address: SHOP, amount: 7_500_000 }],
+    ack: "acknowledged",
+    ackMemo: Array.from({ length: 12 }, (_, i) => `Item ${i + 1} of your order is packed and leaves our warehouse this week.`).join(" "),
+  },
   "nack.example": { name: "Example Shop Ltd", memo: "Order #A-1043", outputs: [{ address: SHOP, amount: 7_500_000 }], ack: "notAcknowledged" },
 };
 
@@ -195,7 +205,7 @@ export function paymentRequestHandlers(send: Handlers): Handlers {
         if (!tx.handedOver) state.paid.delete(o.host);
         throw e;
       }
-      const ack = o.template.ack === "acknowledged" ? ({ kind: "acknowledged", memo: "Thank you! Your order is confirmed." } as const) : ({ kind: "notAcknowledged" } as const);
+      const ack = o.template.ack === "acknowledged" ? ({ kind: "acknowledged", memo: o.template.ackMemo ?? "Thank you! Your order is confirmed." } as const) : ({ kind: "notAcknowledged" } as const);
       return { outcome, ack };
     },
   };

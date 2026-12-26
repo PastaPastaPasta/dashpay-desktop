@@ -19,7 +19,6 @@ use super::credits::{CoreMax, FundAmount};
 use super::dashpay::DashPay;
 use super::errors::ShieldedError;
 use super::flows::{DispatchState, GrantRequest, PendingDispatch};
-use super::incoming::PurchaseIntent;
 use super::payments::Counterparty;
 use super::platform_addresses::TopUpIntent;
 use super::shielded_pool::{
@@ -369,6 +368,17 @@ pub struct ShieldedSendOptions {
     /// publishes: held while an earlier spend may still go through, and named
     /// in the history.
     pub tip: Option<ShieldPayee>,
+    /// The invoice the send pays, once: refused while it has a payment that
+    /// went out or may have.
+    pub invoice: Option<ShieldedInvoice>,
+}
+
+/// An invoice a shielded send pays ([`crate::NetworkSession::invoice_payment`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShieldedInvoice {
+    pub key: [u8; 32],
+    /// The latest the payment may be handed to the network.
+    pub deadline: tokio::time::Instant,
 }
 
 /// What a spend of `credits` from the pool costs: a shielded send or an
@@ -989,8 +999,9 @@ impl DashPay {
     ) -> Result<ShieldedSpendOutcome, ShieldedError> {
         valid_payee(options.tip.as_ref())?;
         let wallet = self.wallet_id;
+        let invoice = options.invoice;
         on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
-            pool::send(
+            let sent = pool::send(
                 &session,
                 wallet,
                 &lib,
@@ -999,7 +1010,11 @@ impl DashPay {
                 &grant,
                 options,
             )
-            .await
+            .await;
+            if let (Err(_), Some(invoice)) = (&sent, invoice) {
+                super::shielded_invoice::settle_failed(&session, wallet, invoice.key).await;
+            }
+            sent
         })
         .await
     }
@@ -1027,12 +1042,22 @@ impl DashPay {
         to: Option<String>,
         grant: String,
         confirm_unrecorded: bool,
+        purpose: super::MovePurpose,
         progress_id: Option<u32>,
     ) -> Result<ShieldedSpendOutcome, ShieldedError> {
         let wallet = self.wallet_id;
         let call = on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
             let (to, confirmed) = (to.as_deref(), confirm_unrecorded);
-            pool::unshield(&session, wallet, &lib, credits, to, &grant, confirmed).await
+            pool::unshield(
+                &session,
+                wallet,
+                &lib,
+                credits,
+                to,
+                &grant,
+                (confirmed, purpose),
+            )
+            .await
         });
         move_progress::report(&self.session, wallet, progress_id, call, |outcome| {
             move_progress::spend_outcome(outcome.state)
@@ -1127,11 +1152,12 @@ impl DashPay {
     /// Shielded → the wallet's own Dash wallet or Platform address: moves
     /// `credits` in the transitions [`Self::shielded_move_quote`] quoted,
     /// under one `ShieldedSpend` lease begun from `grant`;
-    /// `confirm_unrecorded` as for [`Self::shielded_send`]. `purchase` is the
-    /// gift card payment a move to Core is made for: kept before the move is
-    /// sent, so a restart finds it ([`Self::purchase_moves`]). One without a
-    /// seller, an order or an amount, or of a move to Platform, is
-    /// `invalid_argument`.
+    /// `confirm_unrecorded` as for [`Self::shielded_send`]. `what` a move to
+    /// Core is for: a payment's starts only while the sync runs and no rescan
+    /// does ([`PlatformError::SyncNotReady`], nothing moved), and a gift card's is
+    /// kept with its order before it is sent, so a restart finds it
+    /// ([`Self::purchase_moves`]). An order without a seller, an id or an
+    /// amount, or of a move to Platform, is `invalid_argument`.
     pub async fn shielded_move(
         &self,
         to: super::ShieldedMoveTo,
@@ -1139,9 +1165,10 @@ impl DashPay {
         grant: String,
         confirm_unrecorded: bool,
         progress_id: Option<u32>,
-        purchase: Option<PurchaseIntent>,
+        what: super::MoveFor,
     ) -> Result<super::ShieldedMoveOutcome, ShieldedError> {
         let wallet = self.wallet_id;
+        let (purpose, purchase) = what.split();
         if let Some(purchase) = &purchase {
             purchase.check(to)?;
         }
@@ -1154,7 +1181,7 @@ impl DashPay {
                 to,
                 credits,
                 &grant,
-                confirm_unrecorded,
+                (confirm_unrecorded, purpose),
             )
             .await
         });

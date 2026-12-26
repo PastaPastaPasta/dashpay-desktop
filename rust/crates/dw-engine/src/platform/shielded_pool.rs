@@ -1648,10 +1648,23 @@ pub(crate) struct TokenPayment {
 pub(super) enum To {
     Shielded(OrchardAddress, String),
     Token(OrchardAddress, TokenPayment),
-    /// With the gift card payment the move is for, if any.
-    Core(Address, Option<MovePurchase>),
+    /// The wallet's own Dash wallet, for that purpose, or (`None`) a contact's
+    /// address; with the gift card payment the move is for, if any.
+    Core(Address, Option<super::MovePurpose>, Option<MovePurchase>),
     /// With the identity top-up the move is for, if any.
     Platform(PlatformAddress, Option<TopUpIntent>),
+}
+
+impl To {
+    /// What a spend to it is quoted as.
+    pub(super) fn quoting(&self) -> Quoting<'_> {
+        match self {
+            Self::Shielded(_, text) => Quoting::Send(text),
+            Self::Token(_, payment) => Quoting::Token(payment),
+            Self::Core(_, purpose, _) => Quoting::Withdraw(*purpose),
+            Self::Platform(..) => Quoting::Unshield,
+        }
+    }
 }
 
 /// `to` as a Platform address of `network`.
@@ -2274,7 +2287,9 @@ async fn mark_unrecorded(
 pub(super) enum Quoting<'a> {
     Send(&'a str),
     Token(&'a TokenPayment),
-    Withdraw,
+    /// To the wallet's own Dash wallet for that purpose, or (`None`) to a
+    /// contact's address in one step.
+    Withdraw(Option<super::MovePurpose>),
     Unshield,
 }
 
@@ -2285,9 +2300,11 @@ pub(super) struct Armed<'s> {
     hold: tokio::sync::RwLockWriteGuard<'s, ()>,
     pub(super) quote: ShieldedSpendQuote,
     pub(super) lease: Lease,
+    /// For a payment that waits for it: the height the wallet was scanned to.
+    scanned: Option<u32>,
 }
 
-/// A spend of `credits` under a `ShieldedSpend` lease from `grant`,
+/// A spend of `credits` to `to` under a `ShieldedSpend` lease from `grant`,
 /// charged the total of its quote under the hold, so what the lease is
 /// charged is what the library builds (Opus r1 m1). One the library could
 /// not confirm is `Pending` with the record the library keeps of it
@@ -2301,22 +2318,16 @@ async fn spend(
     to: &To,
     memo: [u8; MEMO_BYTES],
 ) -> Result<Spent, ShieldedError> {
-    let quoting = match to {
-        To::Shielded(_, text) => Quoting::Send(text),
-        To::Token(_, payment) => Quoting::Token(payment),
-        To::Core(..) => Quoting::Withdraw,
-        To::Platform(..) => Quoting::Unshield,
-    };
-    let armed = arm(
-        session,
-        wallet,
-        lib,
-        (credits, quoting),
-        grant,
-        FlowKind::ShieldedSpend,
-    )
-    .await?;
-    send_armed(session, wallet, lib, armed, to, memo).await
+    let flow = FlowKind::ShieldedSpend;
+    let redeems = session.lease_for(&wallet, grant).is_none();
+    let of = (credits, to.quoting());
+    let armed = arm(session, wallet, lib, of, grant, flow).await?;
+    let lease = armed.lease.clone();
+    let sent = send_armed(session, wallet, lib, armed, to, memo).await;
+    if redeems && sent.as_ref().is_err_and(super::shielded_move::held_back) {
+        session.give_back_unused(&lease, grant);
+    }
+    sent
 }
 
 /// A spend's steps up to its signature, under the wallet's lock: the hook
@@ -2380,7 +2391,7 @@ pub(super) async fn arm_checked<'s>(
     let (account, quote) = match quoting {
         Quoting::Send(text) => send_quote_source(lib, text, credits, source).await?,
         Quoting::Token(payment) => (SHIELDED_ACCOUNT, token_plan(lib, payment).await?),
-        Quoting::Withdraw => unshield_plan_source(lib, credits, source).await?,
+        Quoting::Withdraw(_) => unshield_plan_source(lib, credits, source).await?,
         Quoting::Unshield => unshield_to_platform_plan(lib, credits, source).await?,
     };
     if let Some((forced, check)) = check {
@@ -2403,12 +2414,19 @@ pub(super) async fn arm_checked<'s>(
         }
         .into());
     }
+    // Held until the grant is redeemed: no stop of the sync comes between.
+    let admitted = match quoting {
+        Quoting::Withdraw(Some(purpose)) => session.admit_move(wallet, purpose).await?,
+        _ => None,
+    };
     let lease = authority(session, wallet, grant, flow).await?;
+    let scanned = admitted.map(|(scanned, _)| scanned);
     Ok(Armed {
         account,
         hold,
         quote,
         lease,
+        scanned,
     })
 }
 
@@ -2432,6 +2450,7 @@ pub(super) async fn send_armed(
         hold,
         quote,
         lease,
+        scanned,
     } = armed;
     let fee = quote.fee_credits;
     let permit = write_permit(&lease, operation, quote.total_credits)?;
@@ -2458,12 +2477,14 @@ pub(super) async fn send_armed(
         _ => None,
     };
     let purchase = match to {
-        To::Core(address, Some(purchase)) => {
+        To::Core(address, _, Some(purchase)) => {
             let pays = (address, quote.credits);
             Some(PurchaseSlot::set(session, wallet, purchase, pays)?)
         }
         _ => None,
     };
+    let standing =
+        scanned.map(|scanned| super::payment_sync::MoveSlot::set(session, wallet, scanned));
     let sent = leased(&lease, async {
         move_progress::advance(MoveStage::ShieldedProof);
         match to {
@@ -2472,7 +2493,7 @@ pub(super) async fn send_armed(
                     .await
             }
             To::Token(address, payment) => lib.transfer_token(&permit, address, payment).await,
-            To::Core(address, _) => lib.withdraw(&permit, account, address, quote.credits).await,
+            To::Core(address, ..) => lib.withdraw(&permit, account, address, quote.credits).await,
             To::Platform(address, _) => {
                 lib.unshield(&permit, account, address, quote.credits).await
             }
@@ -2480,7 +2501,8 @@ pub(super) async fn send_armed(
     })
     .await;
     let record = intent.as_ref().and_then(IntentSlot::record);
-    drop((intent, purchase));
+    let held_back = standing.as_ref().and_then(|s| s.refused());
+    drop((intent, purchase, standing));
     permit.finish(sent.is_ok());
     session
         .hub
@@ -2610,7 +2632,10 @@ pub(super) async fn send_armed(
                      transition; it stays pending and a sync pass may send it"
                 );
             } else if held.is_subset(&held_before) {
-                return Err(spend_error(*e));
+                return Err(match held_back {
+                    Some(state) => PlatformError::SyncNotReady { state }.into(),
+                    None => spend_error(*e),
+                });
             } else {
                 tracing::warn!(
                     operation,
@@ -2763,6 +2788,18 @@ pub(crate) async fn send(
     // Before the grant, so a refusal keeps it; `spend` quotes again under
     // the hold.
     send_quote(lib, to, credits).await?;
+    let _paying = match options.invoice {
+        Some(invoice) => {
+            if let Err(why) = super::shielded_invoice::payable(session, invoice).await {
+                tracing::warn!(wallet_id = %wallet, %why, "a shielded invoice payment was not started");
+                return Err(ShieldedError::SpendRefused);
+            }
+            Some(super::shielded_invoice::InvoiceSlot::set(
+                session, wallet, invoice,
+            ))
+        }
+        None => None,
+    };
     let to = To::Shielded(address, to.trim().to_owned());
     let payee = (options.tip).map(|payee| PayeeSlot::set(session, wallet, payee));
     let spent = spend(session, wallet, lib, credits, grant, &to, memo).await?;
@@ -2780,10 +2817,18 @@ pub(crate) async fn unshield(
     credits: u64,
     to: Option<&str>,
     grant: &str,
-    confirmed: bool,
+    (confirmed, purpose): (bool, super::MovePurpose),
 ) -> Result<ShieldedSpendOutcome, ShieldedError> {
-    let to = (to, None);
-    let (outcome, _) = unshield_fee(session, wallet, lib, credits, to, grant, confirmed).await?;
+    let (outcome, _) = unshield_fee(
+        session,
+        wallet,
+        lib,
+        credits,
+        (to, None),
+        grant,
+        (confirmed, purpose),
+    )
+    .await?;
     Ok(outcome)
 }
 
@@ -2797,8 +2842,9 @@ pub(crate) async fn unshield_fee(
     credits: u64,
     (to, purchase): (Option<&str>, Option<MovePurchase>),
     grant: &str,
-    confirmed: bool,
+    (confirmed, purpose): (bool, super::MovePurpose),
 ) -> Result<(ShieldedSpendOutcome, u64), ShieldedError> {
+    session.check_move(wallet, purpose).await?;
     unhooked(lib).await?;
     let lock = wallet_lock(session, wallet);
     let _spending = lock.lock().await;
@@ -2809,13 +2855,14 @@ pub(crate) async fn unshield_fee(
         None => lib.receive_address().await?,
     };
     let address = core_address(lib.network(), &to)?;
+    let to_core = To::Core(address, Some(purpose), purchase);
     let spent = spend(
         session,
         wallet,
         lib,
         credits,
         grant,
-        &To::Core(address, purchase),
+        &to_core,
         [0; MEMO_BYTES],
     )
     .await?;
@@ -5211,6 +5258,7 @@ impl ShieldedDispatch for EngineDispatch {
             )
         {
             clear_dispatch_activity(&session, wallet, st_hash).await;
+            super::shielded_invoice::unbind(&session, wallet, st_hash).await;
             if let Err(e) = super::shielded_unsent::clear_started(&session, wallet, st_hash).await {
                 tracing::warn!(wallet_id = %wallet, error = %e, "a refused shielded spend's start mark was not removed");
             }
@@ -5527,6 +5575,12 @@ impl EngineDispatch {
             (keep_row(&session, wallet, activity).await)
                 .map_err(|e| refused(format!("the spend's Activity row was not kept: {e}")))?;
         }
+        // Before the artifact, so no payment of an invoice leaves without its
+        // binding.
+        if kind == ArtifactKind::Transfer {
+            (super::shielded_invoice::bind(&session, wallet, payload.st_hash).await)
+                .map_err(refused)?;
+        }
         if matches!(payload.kind, ShieldedDispatchKind::Transfer) {
             keep_payee(&session, wallet, payload.activity_id).await;
         }
@@ -5582,6 +5636,10 @@ impl EngineDispatch {
                 {
                     intent.record = Some(id);
                 }
+            }
+            // Last of all: nothing is waited for between its answer and the send.
+            if kind == ArtifactKind::Withdraw {
+                (super::payment_sync::hand_over(&session, wallet).await).map_err(refused)?;
             }
             Ok(())
         }
@@ -7538,7 +7596,7 @@ fn freed_unknown(artifact: &dw_appdb::dispatch::ShieldedArtifact) -> bool {
 
 /// [`spend_outcome`] of a spend the engine dispatched, which reads its row
 /// and writes nothing.
-fn read_outcome<S: ShieldedStore>(
+pub(super) fn read_outcome<S: ShieldedStore>(
     store: &S,
     subwallet: SubwalletId,
     artifact: &dw_appdb::dispatch::ShieldedArtifact,

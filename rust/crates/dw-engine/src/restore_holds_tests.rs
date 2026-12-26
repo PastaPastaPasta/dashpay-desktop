@@ -1527,6 +1527,7 @@ fn a_finish_without_platform_holds_platform_funds_until_platform_is_checked() {
                 Some("cancel-of-move-1-0-at-1-1".into()),
                 g4.clone(),
                 None,
+                crate::platform::MovePurpose::Own,
             ))
             .err()
             .map(|e| e.code()),
@@ -1811,6 +1812,7 @@ fn without_platform_every_platform_funds_flow_is_refused_up_front() {
         None,
         g.clone(),
         false,
+        crate::platform::MovePurpose::Own,
         None
     ));
     call!("unshield_to_platform", |g| dp.unshield_to_platform(
@@ -1839,7 +1841,8 @@ fn without_platform_every_platform_funds_flow_is_refused_up_front() {
         "x".into(),
         None,
         g.clone(),
-        None
+        None,
+        crate::platform::MovePurpose::Own
     ));
     call!("platform_cancel", |g| dp.platform_cancel(
         "move-1-0".into(),

@@ -18,6 +18,7 @@ import { toastPendingTransfer } from "../transfer/dispatch";
 import { ui } from "../app/ui";
 import { isAddressSendsOff, MAINNET_OFF_COPY } from "./mainnetOff";
 import { platformHoldText } from "../api/platformHold";
+import { syncRefusalText } from "../screens/pay/paymentSync";
 import { MoveProgress, PLATFORM_TO_CORE_STAGES, type MoveProgressEvent } from "../transfer/progress";
 import { reviewFigures } from "../transfer/review";
 import { CREDITS_PER_DUFF } from "../api/pending";
@@ -321,6 +322,8 @@ export function moveErrorText(e: unknown, credits: (c: string) => string, activi
     }
     case "platform.broadcast_unknown":
       return t("transfer.move.error.broadcastUnknown");
+    case "platform.sync_not_ready":
+      return syncRefusalText(e)!;
     case "platform.context_unavailable":
       return t("transfer.move.error.contextUnavailable");
     case "platform.trust_mismatch":
@@ -535,7 +538,7 @@ export class PlatformMoveFlow extends Model {
         this.step = "running";
         const progressId = this.progress.start(PLATFORM_TO_CORE_STAGES);
         this.changed();
-        return this.api.platformMoveToCore(this.walletId, amount, to, exitOf, g.id, progressId);
+        return this.api.platformMoveToCore(this.walletId, amount, to, exitOf, g.id, progressId, "own");
       }, undefined, undefined, named);
       if (got) {
         this.outcome = got.value;

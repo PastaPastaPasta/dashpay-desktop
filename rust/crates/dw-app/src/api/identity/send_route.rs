@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::flows::GrantRequest;
-use crate::error::AppError;
+use crate::error::{AppError, ErrorCode, PlatformCode};
 
 /// A duff in credits.
 const CREDITS_PER_DUFF: u64 = 1000;
@@ -457,6 +457,11 @@ pub(crate) async fn start(
     grant: String,
     confirm_unrecorded: bool,
 ) -> Result<SendRouteView, AppError> {
+    // Before anything of the payment is recorded; the move asks again.
+    match session.payment_sync(wallet).await? {
+        engine::PaymentSync::Ready => {}
+        state => return Err(engine::PlatformError::SyncNotReady { state }.into()),
+    }
     session.route_refuse_off(wallet)?;
     let evidence = evidence(session, dashpay, wallet).await?;
     if (session.route_views(wallet, &evidence).await?.iter()).any(|v| v.state.open()) {
@@ -489,6 +494,7 @@ pub(crate) async fn start(
                 q.exit_of,
                 grant,
                 None,
+                engine::MovePurpose::Payment,
             )
             .await
             .map(|o| {
@@ -497,7 +503,14 @@ pub(crate) async fn start(
             })
             .map_err(AppError::from),
         SendRouteSource::Shielded => dashpay
-            .unshield_to_core(q.input, Some(own), grant, confirm_unrecorded, None)
+            .unshield_to_core(
+                q.input,
+                Some(own),
+                grant,
+                confirm_unrecorded,
+                engine::MovePurpose::Payment,
+                None,
+            )
             .await
             .map(|o| Some(o.unresolved.map(|u| u.activity_id).unwrap_or_default()))
             .map_err(AppError::from),
@@ -512,7 +525,17 @@ pub(crate) async fn start(
                 .map_err(AppError::from)
         }
         Ok(None) => Ok(()),
-        Err(e) => Err(e),
+        Err(e) => {
+            // Refused before anything left the wallet: no evidence is needed that nothing moved.
+            if e.code == ErrorCode::Platform(PlatformCode::SyncNotReady) {
+                let code = PlatformCode::SyncNotReady.as_str().into();
+                let noted = session.route_note_step1(wallet, &id, RouteStep1::Refused { code });
+                if let Err(e) = noted.await {
+                    tracing::warn!(error = %e, "a refused two-step payment was not noted");
+                }
+            }
+            Err(e)
+        }
     };
     drop(running);
     outcome?;

@@ -46,6 +46,8 @@ export const giftCards = {
   watchOnly: "Choose a wallet that can send DASH to buy a gift card.",
   myCards: "My gift cards",
   noCards: "No gift cards yet",
+  /** In place of the list: only the wallet's keys open it, so whether there are cards is not known. */
+  keysFirst: "Add this wallet's keys to see its gift cards.",
   order: "Order",
   orderNote: "PiggyCards order {id}",
   continue: "Continue to Pay",
@@ -65,7 +67,15 @@ export const giftCards = {
   /** A card paid with the Shielded balance whose payment did not go out (funding.ts). */
   funding: {
     late: "The payment could not be sent in time.",
-    moved: "Nothing was paid. The DASH for this card is in your Dash wallet now, or on its way there. Pay again to buy the card.",
+    /** Before a payment is sent, the seller is asked whether the order still waits for one. */
+    moved: "Nothing was paid from this wallet. The DASH for this card is in your Dash wallet now, or on its way there. Pay again to buy the card.",
+    /** The sync stopped once Dash was moved for the card; `pay.sync.restart` follows. A checkout has no choice of
+     * balance, and an order placed anew does not know of this Dash: paid too early, that one would move it again. */
+    stopped: "Nothing was paid from this wallet. The Dash for this card is in your Dash wallet or on its way there. It shows once the sync runs. Pay for the card only once it is there.",
+    /** The same where it is not known whether that Dash was moved. */
+    stoppedUnknown: "Nothing was paid from this wallet. The Dash for this card may be on its way to your Dash wallet. If it is, it shows once the sync runs. Look there before you pay for the card.",
+    /** DASH may have moved for this card before; the wallet could not read whether it did. */
+    unchecked: "The wallet couldn't check whether DASH already moved for this card, so nothing was moved or paid now. Try again.",
     /** Under an order that expired or was cancelled unpaid (MovedNote.tsx). */
     coming: "The DASH moved for this card is on its way to your Dash wallet.",
     arrived: "The DASH moved for this card went to your Dash wallet.",
@@ -284,6 +294,7 @@ export const giftCards = {
     issuing: "CardsRelay is issuing your card. Some cards take a few minutes, and a card that fails is retried before any refund. This order stays here until it is done.",
     delayed: "This card is issued a little after payment, usually within a few minutes.",
     refundTo: "Refunds go to {address} in this wallet.",
+    refundToLessFee: "Refunds go to {address} in this wallet, less the network fee.",
     reason: {
       quoteExpired: "The payment window closed. A payment that still arrives within 24 hours of the order is honoured; a later one is refunded to this wallet.",
       underpaid: "The payment was too small. CardsRelay refunds it to this wallet, or accepts it if it was only slightly short. Don't send the difference.",

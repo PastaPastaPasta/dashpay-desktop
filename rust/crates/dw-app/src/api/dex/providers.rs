@@ -558,14 +558,26 @@ where
     })
 }
 
+/// Whether the app lists a coin `service` names `symbol`. One it doesn't is
+/// logged with the rule its name breaks.
+pub(super) fn lists_coin(service: &str, symbol: &str) -> bool {
+    let checked = dw_uri::text::check_ticker(symbol);
+    if let Err(rule) = checked {
+        tracing::info!(service, rule, "dex: a coin is left out for its name");
+    }
+    checked.is_ok()
+}
+
 pub(super) fn parse_near_tokens(raw: Vec<Value>) -> Vec<NearToken> {
     let mut out = Vec::with_capacity(raw.len());
     for entry in raw {
         match serde_json::from_value::<NearToken>(entry) {
             Ok(tok)
                 if !tok.asset_id.trim().is_empty()
-                    && !tok.symbol.trim().is_empty()
-                    && !tok.symbol.to_ascii_uppercase().contains("DEPRECATED") =>
+                    && !tok.symbol.to_ascii_uppercase().contains("DEPRECATED")
+                    // Dash is the other side of every swap, never a coin in the list.
+                    && (tok.blockchain.eq_ignore_ascii_case("dash")
+                        || lists_coin("NEAR Intents", &tok.symbol)) =>
             {
                 out.push(tok);
             }
@@ -985,6 +997,40 @@ mod tests {
             .map(|t| t.symbol)
             .collect();
         assert_eq!(symbols, ["USDT", "DASH"]);
+    }
+
+    #[test]
+    fn near_tokens_parser_lists_plain_symbols_only() {
+        let token = |symbol: &str| {
+            serde_json::json!({
+                "assetId": "nep141:sol.omft.near", "decimals": 9, "blockchain": "sol",
+                "symbol": symbol, "price": 1,
+            })
+        };
+        let listed: Vec<String> = parse_near_tokens(
+            ["USDC.e", "", " ", "a b", "a\"b", "$WIF"]
+                .map(token)
+                .into(),
+        )
+        .into_iter()
+        .map(|t| t.symbol)
+        .collect();
+        assert_eq!(listed, ["USDC.e", "$WIF"]);
+    }
+
+    #[test]
+    fn near_tokens_parser_keeps_the_dash_route_whatever_its_symbol() {
+        let route = |symbol: &str| {
+            parse_near_tokens(vec![serde_json::json!({
+                "assetId": "nep141:dash.omft.near", "decimals": 8, "blockchain": "dash",
+                "symbol": symbol, "price": 37,
+            })])
+        };
+        for symbol in ["DASH", "Dash coin", ""] {
+            let tokens = route(symbol);
+            assert_eq!(tokens.len(), 1, "{symbol:?}");
+            assert_eq!(tokens[0].asset_id, "nep141:dash.omft.near");
+        }
     }
 
     #[test]

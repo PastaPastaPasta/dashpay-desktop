@@ -3,14 +3,15 @@ import { authorize, fixtureUrl } from "./helpers";
 import { fromMore } from "./mobile/phone";
 import { CONNECT_LINKS } from "../src/fixture/connect";
 import { CLUB } from "../src/fixture/masternodes";
+import { FIXTURE_BACKUP_DIR } from "../src/fixture/settings";
 import { said } from "../src/i18n/testing";
-import { ellipsisFits, LONG_NAME, LONG_WALLET, lineFits, sheetOverruns } from "./sheetFits";
+import { LONG_NAME, LONG_WALLET, lineFits, nameWallet, sheetOverruns } from "./sheetFits";
 
 // The pages and remaining sheets that name something, each driven to where it draws a 63-character username, a
 // 64-character wallet or node name, a long host or a 25-character token name. Values the fixture cannot hold are
 // put into the drawn text as the app would draw them (`drawAs`). The window and phone specs run these.
 
-export type Where = { page: Page; phone: boolean; lang: string; extra?: string };
+export type Where = { page: Page; phone: boolean; lang: string; extra?: string; tablet?: boolean };
 
 /** A host of `n` characters in 63-character labels, as DNS allows at 253 and a deep link carries at 499. */
 function host(n: number) {
@@ -27,7 +28,7 @@ export const HOSTS = { 71: `${LONG_NAME}.example`, 253: host(253), 499: host(499
 const TOKEN_25 = "Abcdefghjkmnpqrstuvwxyzab";
 
 async function open(w: Where, scenario: string, more = "") {
-  await w.page.goto(fixtureUrl(scenario, "light", `${w.phone ? (w.extra ?? "") + more : ""}${w.lang === "en" ? "" : `&lang=${w.lang}`}`));
+  await w.page.goto(fixtureUrl(scenario, "light", `${w.phone || w.tablet ? (w.extra ?? "") + more : ""}${w.lang === "en" ? "" : `&lang=${w.lang}`}`));
   await w.page.locator(w.phone ? '[data-testid="compact-topbar"]' : '[data-testid="toolbar"]').waitFor();
 }
 const press = (w: Where, id: string) => (w.phone ? w.page.getByTestId(id).first().tap() : w.page.getByTestId(id).first().click());
@@ -56,7 +57,7 @@ async function sheetFits(page: Page, where: string) {
 }
 
 export const CASES: Record<string, (w: Where) => Promise<void>> = {
-  "Backups: a 64-character wallet name in a failed backup's sentence, and cut by its ellipsis in the automatic-backup list on a phone": async (w) => {
+  "Backups: a 64-character wallet name in a failed backup's sentence and in the list of backups": async (w) => {
     // A phone lists backup files for a passphrase wallet only.
     await open(w, "funded", "&unlock=passphrase");
     await w.page.evaluate((n) => {
@@ -72,8 +73,7 @@ export const CASES: Record<string, (w: Where) => Promise<void>> = {
       await w.page.getByTestId("settings-tabs-backups").click();
     }
     await w.page.getByTestId("settings-backup-list").waitFor();
-    if (w.phone) await ellipsisFits(w.page, "backup list", '[data-testid="settings-backup-list"] .ph-item-value');
-    else await lineFits(w.page, "backup list", '[data-testid="settings-backup-list"] li', LONG_WALLET);
+    await lineFits(w.page, "backup list", `[data-testid="settings-backup-list"] ${w.phone ? ".ph-item-value" : "li"}`, LONG_WALLET);
     await lineFits(w.page, "failed backup", '[data-testid="settings-backup-failed"] p', LONG_WALLET);
   },
 
@@ -276,8 +276,82 @@ export const CASES: Record<string, (w: Where) => Promise<void>> = {
   },
 };
 
+/** The backups in the app's own folder, on a phone or a tablet. */
+export const LISTED_CASES: Record<string, (w: Where) => Promise<void>> = {
+  "Backups in the app: a 64-character wallet name in its row, its sheet, and once it is restored": async (w) => {
+    await open(w, "two-wallets", "&unlock=passphrase");
+    await w.page.evaluate((n) => {
+      const { world } = window.__dwFixture!;
+      const { settings, wallets } = world;
+      wallets[0].summary = { ...wallets[0].summary, watchOnly: true };
+      const { walletId } = wallets[0].summary;
+      const backup = settings.backups.find((b) => b.walletId === walletId)!;
+      settings.files[backup.path] = {
+        info: { kind: "dwBackup", network: world.launch.network, walletCount: 1, createdAt: backup.createdAt, formatVersion: 2 } as never,
+        passphrase: "from then",
+        wallets: [{ walletId, name: n, phrase: "the keys of a file", hasMnemonic: false }],
+      };
+    }, LONG_WALLET);
+    await nameWallet(w.page, 0, LONG_WALLET);
+    if (w.phone) await fromMore(w.page, "settings-backups");
+    else {
+      await navigate(w, "settings");
+      await w.page.getByTestId("settings-tabs-backups").click();
+    }
+    const row = w.page.getByTestId("listed-backup").filter({ hasText: LONG_WALLET }).first();
+    await row.waitFor();
+    await lineFits(w.page, "row", `[data-testid="listed-backup"] ${w.phone ? ".ph-item-value" : "bdi"}`, LONG_WALLET);
+    await row.tap();
+    await w.page.getByTestId("listed-backup-restore").waitFor();
+    await lineFits(w.page, "sheet's title", '[data-testid="listed-backup-sheet"] .sheet-title', LONG_WALLET);
+    await sheetFits(w.page, "a backup's sheet");
+    await press(w, "listed-backup-restore");
+    await w.page.getByTestId("settings-import-passphrase").fill("from then");
+    await sheetFits(w.page, "restore");
+    await press(w, "settings-import-run");
+    await w.page.getByTestId("settings-import-done-0").waitFor();
+    await sheetFits(w.page, "restored");
+  },
+
+  "Restore from a file on the first screen: a 64-character wallet name in the list and over its details": async (w) => {
+    await w.page.goto(fixtureUrl("no-wallet", "light", `${w.extra ?? ""}${w.lang === "en" ? "" : `&lang=${w.lang}`}`));
+    await w.page.getByTestId("onboarding-advanced").waitFor();
+    await w.page.evaluate((dir) => {
+      const { world, now } = window.__dwFixture!;
+      const walletId = "9f3c61d2".repeat(8);
+      const path = `${dir}/${walletId}.2026-10-04-09-00.dwbackup`;
+      const createdAt = Math.floor(now.getTime() / 1000) - 2 * 86_400;
+      world.settings.backups.push({ path, walletId, createdAt, sizeBytes: 3_190, automatic: true, shared: null });
+      world.settings.files[path] = {
+        info: { kind: "dwBackup", network: world.launch.network, walletCount: 1, createdAt, formatVersion: 2 } as never,
+        passphrase: "from then",
+        wallets: [{ walletId, name: "Savings", phrase: "the keys of a file", hasMnemonic: false }],
+      };
+    }, FIXTURE_BACKUP_DIR);
+    await press(w, "onboarding-advanced");
+    await press(w, "onboarding-restore-file");
+    const name = w.page.getByTestId("listed-backup").locator("bdi");
+    await name.waitFor();
+    const removed = (await name.textContent())!;
+    await drawAs(w.page, '[data-testid="listed-backup"]', removed, LONG_WALLET);
+    await lineFits(w.page, "row", `[data-testid="listed-backup"] ${w.phone ? ".ph-item-value" : "bdi"}`, LONG_WALLET);
+    await press(w, "listed-backup");
+    await w.page.getByTestId("restore-file-made").waitFor();
+    await drawAs(w.page, '[data-testid="restore-file-kind"]', removed, LONG_WALLET);
+    await lineFits(w.page, "over the details", '[data-testid="restore-file-kind"]', LONG_WALLET);
+  },
+};
+
 /** A phone only: App Connect's "Sign in as" list and a choice list, each with a 63-character option. */
 export const PHONE_CASES: Record<string, (w: Where) => Promise<void>> = {
+  "Backups: a 64-character name of the wallet chosen to back up": async (w) => {
+    await open(w, "two-wallets", "&unlock=passphrase");
+    await nameWallet(w.page, 0, LONG_WALLET);
+    await fromMore(w.page, "settings-backups");
+    await w.page.getByTestId("settings-backup-wallet").filter({ hasText: LONG_WALLET }).waitFor();
+    await lineFits(w.page, "chosen wallet", '[data-testid="settings-backup-wallet"] > .ph-item-value', LONG_WALLET);
+  },
+
   "App Connect: the Sign in as list with a 63-character own username": async (w) => {
     await open(w, "dashpay-registered");
     await w.page.evaluate((n) => {

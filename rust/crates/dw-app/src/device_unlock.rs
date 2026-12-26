@@ -687,6 +687,12 @@ fn install_mark(dir: &Path) -> Result<[u8; pin_unlock::MARK_LEN], DeviceStoreErr
     Ok(mark)
 }
 
+/// Whether `dir` has its install mark. Never makes one: a phone backup leaves the mark out, so data
+/// with no mark came out of one, and the phone it is on now never had the PIN's key.
+pub(crate) fn has_install_mark(dir: &Path) -> bool {
+    std::fs::read(dir.join(MARK_FILE)).is_ok_and(|bytes| bytes.len() == pin_unlock::MARK_LEN)
+}
+
 fn keep_out_of_backups(path: &Path) {
     if let Err(e) = exclude_from_backup(path) {
         tracing::warn!(error = %e, "the PIN install mark may be backed up");
@@ -794,6 +800,8 @@ pub struct DeviceUnlock {
     /// PIN slots whose vault write failed: their secret may not open the vault
     /// ([`Self::is_unproven`]). With each, the slots it was to replace.
     unproven: Mutex<HashMap<String, Vec<Slot>>>,
+    /// The slot of a new PIN whose vault write is in doubt ([`Self::is_untried`]).
+    untried: Mutex<Option<String>>,
     /// See [`Self::awaits_new_pin`].
     awaiting: Arc<Mutex<Option<Awaiting>>>,
     /// See [`Self::keep_new_pin`].
@@ -821,6 +829,7 @@ impl Default for DeviceUnlock {
             limit: tokio::sync::Mutex::new(()),
             spent: Arc::default(),
             unproven: Mutex::default(),
+            untried: Mutex::default(),
             awaiting: Arc::default(),
             new_pin_stays: Mutex::default(),
             kept: Arc::default(),
@@ -951,6 +960,26 @@ pub struct DeviceUnlockStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub new_pin_due: Option<bool>,
+    /// The wallet is locked, the phone lost its PIN's key, and no recovery
+    /// phrase in it is backed up: the vault can give way to an empty one
+    /// (`startOverWithPin`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub start_over_due: Option<bool>,
+    /// The wallet is locked and the phone lost its key: whether the app holds a
+    /// backup of it that a passphrase from before may open. Absent: none, or
+    /// nothing is lost. The locked window learns no more of the backups.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub earlier_backup: Option<EarlierBackup>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum EarlierBackup {
+    Here,
+    /// The backup folder can't be read.
+    Unknown,
 }
 
 /// The store entry of a vault, the vault it was read for, and the data
@@ -1376,6 +1405,8 @@ impl DeviceUnlock {
                     pin_reason,
                     pin_unknown,
                     new_pin_due: None,
+                    start_over_due: None,
+                    earlier_backup: None,
                 });
             }
         }
@@ -1414,6 +1445,8 @@ impl DeviceUnlock {
             pin_reason,
             pin_unknown,
             new_pin_due: None,
+            start_over_due: None,
+            earlier_backup: None,
         })
     }
 
@@ -1443,6 +1476,15 @@ impl DeviceUnlock {
             None => store.confirm(&prompt),
         })
         .await
+    }
+
+    /// The phone has a lock of its own that this app can ask. [`Self::confirm_owner`] alone lets a
+    /// phone without one through.
+    pub(crate) async fn require_phone_lock(&self) -> Result<(), AppError> {
+        match self.availability().await?.reason {
+            None => Ok(()),
+            Some(reason) => Err(DeviceStoreError::Unavailable(reason).into()),
+        }
     }
 
     /// `secret` in a new `kind` slot, after the prompt; returns its label.
@@ -2174,6 +2216,20 @@ impl DeviceUnlock {
             .await
     }
 
+    /// [`Self::create_pin`] in a `turn` the caller already has.
+    pub(crate) async fn create_pin_replacing(
+        &self,
+        _turn: &PinTurn<'_>,
+        dir: &Path,
+        previous: Option<Slot>,
+        replaces: Option<&[u8]>,
+        secret: &DeviceSecret,
+        pin: &str,
+    ) -> Result<String, AppError> {
+        self.write_pin(dir, previous, replaces, secret, pin, PinMark::Unmarked)
+            .await
+    }
+
     async fn write_pin(
         &self,
         dir: &Path,
@@ -2376,6 +2432,23 @@ impl DeviceUnlock {
     pub(crate) fn is_unproven(&self, session: &NetworkSession, slot: &Slot) -> bool {
         self.settled(session).is_err()
             && (self.unproven.lock().unwrap_or_else(|p| p.into_inner())).contains_key(&slot.label)
+    }
+
+    /// `slot` holds a new PIN that may be in force on disk, while `session` still opens with the old
+    /// passphrase: tried there it would only count as wrong, and the count would write the old file back.
+    /// Unlike an unproven one it is no lost key: the old passphrase opens this session's vault.
+    pub(crate) fn is_untried(&self, session: &NetworkSession, slot: &Slot) -> bool {
+        self.settled(session).is_err()
+            && self
+                .untried
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .as_ref()
+                == Some(&slot.label)
+    }
+
+    pub(crate) fn hold_untried(&self, label: String) {
+        *self.untried.lock().unwrap_or_else(|p| p.into_inner()) = Some(label);
     }
 
     pub(crate) fn hold_unproven(&self, label: String, replaces: Vec<Slot>) {

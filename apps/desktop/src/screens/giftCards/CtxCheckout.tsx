@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import type { GiftInvoice, NetworkInfo } from "../../api/generated/types";
+import type { CardsRelayNetwork, GiftInvoice, NetworkInfo } from "../../api/generated/types";
 import { useLockStatus } from "../../api/queries";
 import { AmountText, DashButton, drawsGlyph } from "../../components/basics";
 import { useDisplay } from "../../format/display";
@@ -14,7 +14,9 @@ import { confirmSheetVisible, invoiceRecipient, paymentSent, QUERY_ROOT, showExp
 import { CardMarketPrice } from "./CardMarketPrice";
 import { ProviderIdentity, useProviderName } from "./ProviderIdentity";
 import { NotKept } from "../../app/KeptPage";
+import { EstimateNote } from "./EstimateNote";
 import { useShieldedFunding } from "./funding";
+import { useShieldedInvoice } from "./shieldedInvoice";
 
 function formatRemaining(ms: number): string {
   const secs = Math.max(0, Math.ceil(ms / 1000));
@@ -24,7 +26,7 @@ function formatRemaining(ms: number): string {
 }
 
 /** The order fields a checkout reads, shared by CTX and CardsRelay orders. */
-type CheckoutOrder = { id: string; expiresAt: number; status: string; txid: string | null; cents: number | null };
+type CheckoutOrder = { id: string; expiresAt: number; status: string; txid: string | null; cents: number | null; network?: CardsRelayNetwork };
 
 /** Pays a CTX or CardsRelay order's invoice through the ordinary Pay sheets. */
 export function CtxCheckout({
@@ -50,7 +52,10 @@ export function CtxCheckout({
   const client = useQueryClient();
   const shown = useDisplay(network);
   const locked = useLockStatus().data?.state === "locked";
-  const draft = useShieldedFunding(walletId, useDraft(walletId, locked, order.id, provider), network, order.expiresAt, { purchase: { provider, order: order.id, duffs: invoice.duffs } });
+  const funded = useShieldedFunding(walletId, useDraft(walletId, locked, order.id, provider), network, order.expiresAt, { purchase: { provider, order: order.id, duffs: invoice.duffs } });
+  const shielded = order.network === "shielded";
+  const direct = useShieldedInvoice(walletId, order.id, invoice, network, shielded);
+  const draft = shielded ? direct : funded;
   const root = QUERY_ROOT[provider];
   const [paidHere, setPaidHere] = useState(false);
   const [now, setNow] = useState(Date.now);
@@ -96,7 +101,7 @@ export function CtxCheckout({
     if (phase.kind === "confirm" && !payable && !inFlight) cancel();
   }, [phase.kind, payable, inFlight, cancel]);
   const spec = payable ? draftSpec(invoiceRecipient(invoice, providerName(provider), t(`giftCards.${provider}.orderNote`, { id: order.id })), DEFAULT_ADVANCED) : null;
-  const { estimate, general, ready } = useEstimate(walletId, draft, spec, DEFAULT_ADVANCED, locked || sheets.held, shown, order.id);
+  const { estimate, general, cleared, ready } = useEstimate(walletId, draft, spec, DEFAULT_ADVANCED, locked || sheets.held, shown, order.id);
   const issue = general ?? (estimate.isError ? failureText(estimate.error, shown.chain, shown.amountUnit) : null);
 
   return (
@@ -110,8 +115,7 @@ export function CtxCheckout({
             <p className="gift-quote-timer">{t("giftCards.quoteValidFor", { time: formatRemaining(remainingMs) })}</p>
             <p className="field-hint">{t(`giftCards.${provider}.beforeFee`)}</p>
             <CardMarketPrice duffs={invoice.duffs} worth={order.cents === null ? null : BigInt(order.cents)} />
-            {issue && <p className="form-problem" role="alert">{issue}</p>}
-            {!ready && !issue && !sheets.held && <p className="field-hint" role="status">{t(`giftCards.${provider}.preparing`)}</p>}
+            <EstimateNote issue={issue} cleared={cleared} preparing={!ready && !sheets.held ? t(`giftCards.${provider}.preparing`) : null} />
           </div>
           <DashButton ref={review} className="gift-cta-full" variant="filledBlue" size="large" disabled={!ready} onClick={() => {
             if (spec && estimate.data && ready) sheets.review(confirmedOf(spec.recipient, estimate.data, spec.change), spec);

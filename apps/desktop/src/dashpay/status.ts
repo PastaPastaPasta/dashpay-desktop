@@ -113,8 +113,14 @@ export interface StatusInputs {
   amount: (duffs: number) => string;
   /** Discreet mode: the card leaves out the wallet's balance. */
   discreet: boolean;
+  /** Why the identity has no username yet, for one paid for whose vote closed first (registration.ts `closedVoteLine`). */
+  closedVote?: string | null;
+  /** The registrations that say so are not read yet. */
+  closedVoteUnread?: boolean;
   /** While the own contest is open: what the instant username's offer reads (D4 reversed). */
   instant?: InstantInputs;
+  /** The wallet's keys are not on this device (api/queries.ts `useKeyless`). */
+  keyless?: boolean;
 }
 
 /** `table` with `rest`'s members, its getters kept (a spread would read them once). */
@@ -312,6 +318,16 @@ export function failureText(failure: RegistrationFailure, amount: (duffs: number
     case "platform.unavailable":
     case "platform.timeout":
       return t("dashpay.failure.unavailable");
+    case "platform.proof_invalid":
+    case "platform.trust_mismatch":
+      return t("errors.platform.unverified");
+    // Asked for just before the row pays: a name refused here is not paid for.
+    case "name.contest_open":
+      return t("dashpay.registration.startError.contestOpen");
+    case "name.taken":
+      return t("dashpay.failure.nameTaken");
+    case "name.locked":
+      return t("dashpay.failure.nameLocked");
     case "registration.identity_found":
       return t("dashpay.registration.startError.identityFound");
     case "registration.identity_out_of_reach":
@@ -437,8 +453,11 @@ export function isWaitingForSync(status: DashPayStatus | undefined): boolean {
  * frame, so the card that follows takes its place rather than arriving. */
 export const lookingCard = (): CardModel => card("looking", "quiet", COPY.looking.title, [], { busy: true });
 
+/** An identity known to have no username, while it is not known yet whether a closed vote is why. */
+const whyUnread = (i: StatusInputs): boolean => i.status?.kind === "ready" && namesState(i.main) === "none" && i.closedVoteUnread === true;
+
 /** Whether Home's DashPay row is still being found: the status unread, a startup pass still looking,
- * or a ready identity whose summary or names are not read yet. A failed read is not pending. */
+ * or a ready identity whose summary or names, or why it has none, are not read yet. A failed read is not pending. */
 export function homeCardPending(i: StatusInputs): boolean {
   if (i.statusError) return false;
   switch (i.status?.kind) {
@@ -447,7 +466,7 @@ export function homeCardPending(i: StatusInputs): boolean {
     case "startupIncomplete":
       return homeCard(i)?.state === "looking";
     case "ready":
-      return !!i.mainUnread || (i.main !== undefined && namesState(i.main) === "updating");
+      return !!i.mainUnread || (i.main !== undefined && namesState(i.main) === "updating") || whyUnread(i);
     default:
       return false;
   }
@@ -455,10 +474,24 @@ export function homeCardPending(i: StatusInputs): boolean {
 
 /**
  * The Home card for the wallet's DashPay state (S1–S18), or `null` where Home shows none (D2):
- * the status unread, a `ready` identity with a name, or one whose names are not known yet. A named
+ * the status unread, a `ready` identity with a name, or one whose names, or why it has none, are not known yet. A named
  * identity whose credits are low or depleted has DP1-10's card (S19, S20, D8).
  */
 export function homeCard(i: StatusInputs): CardModel | null {
+  const c = cardFor(i);
+  return c && i.keyless ? withoutKeys(c) : c;
+}
+
+/** What the wallet's keys must sign: off until they are back, and the card says so. */
+const NEEDS_KEYS = new Set<CardActionKind>(["join", "continue", "moveToCore", "chooseName", "buyCredits", "instantName", "instantRetry"]);
+
+function withoutKeys(c: CardModel): CardModel {
+  const off = (a: CardAction | null) => (a && NEEDS_KEYS.has(a.kind) ? { ...a, disabled: true } : a);
+  const held = [c.action, c.secondary].some((a) => a !== null && NEEDS_KEYS.has(a.kind));
+  return held ? { ...c, lines: [...c.lines, t("home.keysFirst")], action: off(c.action), secondary: off(c.secondary) } : c;
+}
+
+function cardFor(i: StatusInputs): CardModel | null {
   if (i.statusError) return card("error", "problem", COPY.error.title, [COPY.error.message], { action: action("retry", COPY.error.action) });
   const s = i.status;
   switch (s?.kind) {
@@ -511,8 +544,9 @@ export function homeCard(i: StatusInputs): CardModel | null {
     }
     case "ready": {
       const names = namesState(i.main);
+      if (whyUnread(i)) return null;
       if (names === "none")
-        return card("noUsername", "quiet", COPY.noUsername.title, [COPY.noUsername.message], { action: action("chooseName", COPY.noUsername.action) });
+        return card("noUsername", "quiet", COPY.noUsername.title, [i.closedVote ?? COPY.noUsername.message], { action: action("chooseName", COPY.noUsername.action) });
       const level = names === "named" ? i.main?.creditLevel : null;
       if (level !== "low" && level !== "empty") return null;
       const copy = level === "low" ? COPY.lowCredits : COPY.emptyCredits;
@@ -682,7 +716,7 @@ export function joinModel(
   const c = homeCard(i);
   if (c && c.state !== "lowCredits" && c.state !== "emptyCredits") return { kind: "card", card: c };
   // Unread: the intro alone, its button held until the status says.
-  if (!s) return { kind: "join", shortfall: null, waiting: true, open: null };
+  if (!s || whyUnread(i)) return { kind: "join", shortfall: null, waiting: true, open: null };
   return { kind: "joined", username: i.main?.mainName ?? null };
 }
 

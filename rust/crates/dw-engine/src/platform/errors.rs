@@ -81,6 +81,11 @@ pub enum PlatformError {
     LeaseExpired,
     #[error("feature off: {feature}")]
     FeatureOff { feature: String },
+    /// A payment that needs Dash moved to the Dash wallet first, while the
+    /// sync does not run or the wallet's rescan refuses the payment: nothing
+    /// moved. The grant is kept, unless the rescan began after it was redeemed.
+    #[error("the sync this payment waits for is {}", state.as_str())]
+    SyncNotReady { state: super::PaymentSync },
     /// `call` is `"DashPay.<method>"`, `"NetworkSession.<method>"` or the
     /// free function's name.
     #[error("not implemented: {call}")]
@@ -137,6 +142,7 @@ impl PlatformError {
             Self::LeaseRevoked { .. } => "platform.lease_revoked",
             Self::LeaseExpired => "platform.lease_expired",
             Self::FeatureOff { .. } => "platform.feature_off",
+            Self::SyncNotReady { .. } => "platform.sync_not_ready",
             Self::NotImplemented { .. } => "platform.not_implemented",
             Self::PriceChanged { .. } => "platform.price_changed",
             Self::NotForSale => "platform.not_for_sale",

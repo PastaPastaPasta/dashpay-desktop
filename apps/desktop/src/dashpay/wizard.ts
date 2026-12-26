@@ -13,8 +13,8 @@ import { GrantModel, namedElsewhere, type NamedRequest } from "../tools/grant";
 import type { StepSummary } from "../components/stepSummary";
 import { CLAIM_KEPT, claimFoundIdentity } from "./claim";
 import { LIVE_SOURCES, type PaySource } from "./payWith";
-import { isExistingNamePair, onlyLocalCompletionRemains } from "./registration";
-import { checksAgain, QUOTE_REQUEST } from "./status";
+import { continuesUnsigned, isExistingNamePair, mayHavePaid } from "./registration";
+import { QUOTE_REQUEST } from "./status";
 import { outsideShieldedSpend, shieldedRegistrationStarted } from "../shielded/flow";
 
 export type WizardApi = Pick<
@@ -151,6 +151,9 @@ export class RegistrationWizard extends Model {
   running: RunningCall | null = null;
   /** The last call's refusal, as the screen says it (`startErrorText`); cleared by the next call. */
   error: unknown = null;
+  /** The last error before `error` that may mean a payment. A press cancelled at the passphrase, or refused before it paid,
+   * says nothing of the one before it, so this stays until Confirm is left or a call ends well (`sent`). */
+  #before: unknown = null;
   /** `registration.in_progress` past wedged fundings (m4 §2.2): the blockers the user is asked
    * to start past, each one the engine named so far. */
   wedge: string[] | null = null;
@@ -187,6 +190,7 @@ export class RegistrationWizard extends Model {
     this.named = null;
     this.found = false;
     this.error = null;
+    this.#before = null;
     this.wedge = null;
     this.requoteAt = null;
     this.changed();
@@ -322,9 +326,16 @@ export class RegistrationWizard extends Model {
       this.step = "name";
       this.source = null;
     } else this.step = null;
-    this.error = null;
-    this.wedge = null;
-    this.grants.cancel();
+    this.#left();
+    this.changed();
+  }
+
+  /** From Confirm or the payment step back to the name, its instant username dropped: the vote on it closed meanwhile. */
+  chooseAnother() {
+    this.step = "name";
+    if (this.sourceDeferred) this.source = null;
+    this.temporaryLabel = null;
+    this.#left();
     this.changed();
   }
 
@@ -343,10 +354,8 @@ export class RegistrationWizard extends Model {
     this.draft = null;
     this.named = null;
     this.found = false;
-    this.error = null;
-    this.wedge = null;
     this.finished = null;
-    this.grants.cancel();
+    this.#left();
     this.changed();
   }
 
@@ -359,6 +368,7 @@ export class RegistrationWizard extends Model {
     // A Platform start takes its numbers from a Platform quote; a quote without them authorizes
     // nothing (F4).
     if ((this.fromPlatform && quote.platform === null) || (this.fromShielded && (quote.readiness?.denomination ?? null) === null)) {
+      this.#before = this.sent;
       this.error = { code: "registration.quote_changed", message: "not a quote of the chosen source", data: null } satisfies AppError;
       this.requoteAt = Date.now();
       this.changed();
@@ -401,7 +411,7 @@ export class RegistrationWizard extends Model {
       // Its funding spends in the run the resume starts, after the call returns.
       const spend = <T,>(fn: () => Promise<T>) =>
         row.fromShielded ? outsideShieldedSpend(this.walletId, () => fn().then((v) => (shieldedRegistrationStarted(this.walletId, row.draft), v))) : fn();
-      if (checksAgain(row) || onlyLocalCompletionRemains(row)) {
+      if (continuesUnsigned(row)) {
         await spend(() => this.api.resumeRegistration(this.walletId, row.draft, null));
         this.draft = row.draft;
         return;
@@ -496,20 +506,39 @@ export class RegistrationWizard extends Model {
     });
   }
 
+  /** The error shown goes, and one it stood in front of that may mean a payment is shown again. */
   clearError() {
-    this.error = null;
+    const { sent } = this;
+    this.error = this.error === null || this.error === sent ? null : sent;
+    this.#before = sent;
     this.changed();
+  }
+
+  /** The newest error that may mean that something pressed on Confirm has paid, `null` for none: what is said there of money
+   * whatever becomes of the vote. */
+  get sent(): unknown {
+    return mayHavePaid(this.error, this.mode.kind === "credits" && this.temporaryLabel === null) ? this.error : this.#before;
+  }
+
+  /** The step was left, and what was said on it goes. */
+  #left() {
+    this.error = null;
+    this.#before = null;
+    this.wedge = null;
+    this.grants.cancel();
   }
 
   #started(draft: string) {
     this.draft = draft;
     this.step = null;
+    this.#before = null;
     this.wedge = null;
   }
 
   /** `run` under a `platformOp` grant of `caps`; `null` when the user cancelled the passphrase. */
   async #withGrant<T>(caps: GrantRequest, run: (g: AuthGrant) => Promise<T>, named?: NamedRequest): Promise<T | null> {
     const got = await this.grants.withGrant(platformOp(caps), this.walletId, run, undefined, undefined, named);
+    if (!got) this.error = this.#before;
     return got ? got.value : null;
   }
 
@@ -517,10 +546,12 @@ export class RegistrationWizard extends Model {
   async #call(kind: RunningCall, run: () => Promise<void>) {
     if (this.running) return;
     this.running = kind;
+    this.#before = this.sent;
     this.error = null;
     this.changed();
     try {
       await run();
+      if (this.error === null) this.#before = null;
     } catch (e) {
       const draft = hasCode(e, "registration.in_progress") && e.data?.kind === "draft" ? e.data.draft : null;
       if (draft !== null && kind === "start") await this.#inProgress(draft, e);
@@ -528,6 +559,7 @@ export class RegistrationWizard extends Model {
         // The page shows the identity; no step is left to pay for another.
         this.found = true;
         this.step = null;
+        this.#before = null;
       } else this.error = e;
     } finally {
       this.running = null;

@@ -11,6 +11,7 @@ import { hasCode } from "../../api/backend";
 import { useBackend } from "../../api/queries";
 import { resetAppConnectQueries } from "../../app/retryQueries";
 import { useVaultLockGuard } from "../../app/vaultLockGuard";
+import { useKeysFirst } from "../../app/useKeysFirst";
 import { DashButton } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";
 import { CopyValue } from "../../components/detail";
@@ -25,6 +26,8 @@ import {
   cannotText,
   CONNECT_STEPS,
   ConnectFlow,
+  appClaim,
+  appName,
   connectErrorText,
   criticalText,
   EXPIRY_PRESET_DAYS,
@@ -61,7 +64,7 @@ function AppHeader({ flow, walletConnect }: { flow: ConnectFlow; walletConnect?:
       {sheet && (
         <>
           <p className="connect-claim" data-testid="connect-claim">
-            {t("dashpay.connect.app.claim", { label: sheet.label })}
+            {appClaim(sheet.label)}
           </p>
           {flow.phase === "sheet" && (
             <p className="sheet-text" data-testid="connect-unverified">
@@ -182,9 +185,18 @@ function BindingRow({ flow, binding }: { flow: ConnectFlow; binding: ConnectBind
         </p>
       )}
       {tokenCost !== null && (
-        <p className="sheet-warning connect-key-note" role="note" data-testid="connect-token-cost">
-          {tokenCost}
-        </p>
+        <div className="sheet-warning connect-key-note" role="note" data-testid="connect-token-cost">
+          <p>{tokenCost.text}</p>
+          {tokenCost.charges.length > 0 && (
+            <ul className="connect-token-lines" role="list">
+              {tokenCost.charges.map((line, i) => (
+                <li key={i} data-testid="connect-token-line">
+                  {line}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </li>
   );
@@ -196,6 +208,7 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: NetworkInfo 
   const shown = useDisplay(network);
   const amount = (duffs: number) => `${shown.exact(duffs)} ${shown.name}`;
   const id = useId();
+  const keysFirst = useKeysFirst(flow.walletId);
   const sheet = flow.sheet!;
   const limitProblem = flow.limitValid() ? null : t("dashpay.connect.limitInvalid", { max: limitText(sheet.maxFundingLimit) });
   const expiryProblem = flow.expiryProblem(backend.locale);
@@ -203,7 +216,7 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: NetworkInfo 
   return (
     <form
       className="connect-form"
-      {...summaryMark(flow.quote ? t("components.pinStep.signIn", { amount: platformAmount(flow.quote.budgets.reduce((sum, b) => sum + BigInt(b), 0n), amount) }) : t("components.pinStep.signInNoLimit"), t("components.pinStep.tail.signIn", { who: sheet.label }))}
+      {...summaryMark(flow.quote ? t("components.pinStep.signIn", { amount: platformAmount(flow.quote.budgets.reduce((sum, b) => sum + BigInt(b), 0n), amount) }) : t("components.pinStep.signInNoLimit"), t("components.pinStep.tail.signIn", { who: appName(sheet) }))}
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
@@ -360,7 +373,7 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: NetworkInfo 
         <DashButton variant="tintedGray" size="large" type="button" data-testid="connect-deny" disabled={flow.busy} onClick={() => void flow.deny()}>
           {t("dashpay.connect.deny")}
         </DashButton>
-        <DashButton variant="filledBlue" size="large" type="submit" data-testid="connect-approve" arm disabled={flow.busy || flow.quoting || flow.quote === null || limitProblem !== null || expiryProblem !== null}>
+        <DashButton variant="filledBlue" size="large" type="submit" data-testid="connect-approve" arm disabled={flow.busy || flow.quoting || flow.quote === null || limitProblem !== null || expiryProblem !== null || keysFirst !== null} why={keysFirst}>
           {t("dashpay.connect.approve")}
         </DashButton>
       </div>
@@ -462,7 +475,7 @@ function Body({ flow, network, walletConnect }: { flow: ConnectFlow; network: Ne
       return (
         <>
           <p className="topup-title" role="status" data-testid="connect-done">
-            {t("dashpay.connect.done", { label: flow.sheet?.label ?? "" })}
+            {t("dashpay.connect.done", { label: flow.sheet ? appName(flow.sheet) : "" })}
           </p>
           {!walletConnect && returnFailed}
           <EndActions flow={flow} walletConnect={walletConnect} />

@@ -422,8 +422,12 @@ export function LockScreen({ network, walletId: walletRead, covered = false, ope
   const line = hidden ? faded : message;
   // The phone's own prompt covers the screen while it asks: the button keeps its words and look.
   const unlockLabel = t("lock.device.unlockWith", { method });
-  // Only its recovery phrase, file or keys bring back a wallet this phone lost the key to.
-  const startOver = device.info.mobile && (deviceLock || pinWallet) && deviceUnlock?.keyLost === true ? onStartOver : undefined;
+  // Only its recovery phrase, file or keys bring back a wallet this phone lost the key to. The sheet starts
+  // over where that is allowed, and says what else helps where it is not.
+  const startOverDue = deviceUnlock?.startOverDue === true;
+  const startOver = device.info.mobile && (startOverDue || ((deviceLock || pinWallet) && deviceUnlock?.keyLost === true)) ? onStartOver : undefined;
+  // A vault left empty by a start over: there is no phrase to restore it with.
+  const emptyVault = startOverDue && model.empty;
   if (compact && device.info.mobile) {
     const gone = pinWallet && (disabled || deviceUnlock?.keyLost === true);
     return (
@@ -434,7 +438,7 @@ export function LockScreen({ network, walletId: walletRead, covered = false, ope
           <QuickReceiveButton walletId={walletId} tile />
           {scanToPay}
         </>}
-        onForgot={model.canRecover || keyLost || gone ? onForgot : undefined}
+        onForgot={(pinWallet || model.canRecover || keyLost) && !emptyVault ? onForgot : undefined}
         onStartOver={startOver}
         line={line} faded={hidden}
         pin={pinWallet ? {
@@ -494,12 +498,14 @@ export function LockScreen({ network, walletId: walletRead, covered = false, ope
                 <h1 id="lock-title" className="sr-only">
                   {t("lock.title")}
                 </h1>
-                <DashButton variant="filledWhiteBlue" size="large" fill data-testid="lock-forgot" onClick={onForgot}>
-                  {t("lock.device.restore")}
-                </DashButton>
+                {!emptyVault && (
+                  <DashButton variant="filledWhiteBlue" size="large" fill data-testid="lock-forgot" onClick={onForgot}>
+                    {t("lock.device.restore")}
+                  </DashButton>
+                )}
                 {startOver && (
                   <button type="button" className="pin-lock-link" data-testid="lock-start-over" onClick={startOver}>
-                    {t("onboarding.startOver.open")}
+                    {t(emptyVault ? "onboarding.startOver.title" : "onboarding.startOver.open")}
                   </button>
                 )}
               </div>
@@ -522,11 +528,9 @@ export function LockScreen({ network, walletId: walletRead, covered = false, ope
                       {t("lock.pin.setNew")}
                     </button>
                   )}
-                  {model.canRecover && (
-                    <button type="button" className="pin-lock-link" data-testid="lock-forgot" onClick={onForgot}>
-                      {t("lock.pin.forgot")}
-                    </button>
-                  )}
+                  <button type="button" className="pin-lock-link" data-testid="lock-forgot" onClick={onForgot}>
+                    {t("lock.pin.forgot")}
+                  </button>
                   {mixingContinues && (
                     <p className="pin-lock-note" role="status" data-testid="lock-mixing-continues">
                       {t("lock.mixingContinues")}

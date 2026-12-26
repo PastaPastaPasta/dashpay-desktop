@@ -23,6 +23,7 @@
     "allow-answer-wifi",
     "allow-wifi-import-ended",
     "allow-stop-spv",
+    "allow-payment-sync",
     "allow-spv-running",
     "allow-spv-state",
     "allow-dashpay-startup",

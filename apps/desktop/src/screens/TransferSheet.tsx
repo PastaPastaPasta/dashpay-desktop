@@ -10,13 +10,13 @@ import { handlingUserEvent, takesText } from "../app/userGesture";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, ShieldedStatus } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
-import { assetLockBalance, shieldedDuffs, shieldedMostRest, shieldedMostShort, useShieldedMost, useBackend, useBalance, useConfirmedPlainSpendable, usePlainSpendable, usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformMoveQuote, usePoolBalances, useShieldedStatus, useSyncStatus, useUtxos } from "../api/queries";
+import { assetLockBalance, shieldedDuffs, shieldedMostRest, shieldedMostShort, useShieldedMost, useBackend, useBalance, useConfirmedPlainSpendable, useKeyless, usePlainSpendable, usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformMoveQuote, usePoolBalances, useShieldedStatus, useSyncStatus, useUtxos } from "../api/queries";
 import { heldForRescan } from "../app/rescanHold";
 import { openActivity, useUi } from "../app/ui";
 import { AmountInput, useKeepsKeypad, useKeypad } from "../components/AmountInput";
 import { Chip, DashButton, drawsGlyph, Glyph, Icon, VisuallyHidden } from "../components/basics";
 import { FiatLine, useFiat } from "../fiat/rates";
-import { phoneFee } from "./pay/form";
+import { phoneFee, phoneFeeAtMost } from "./pay/form";
 import { SheetErrorBoundary } from "../components/ErrorBoundary";
 import { Sheet } from "../components/sheet";
 import { useDismiss, useMeasure } from "../components/sheetPopover";
@@ -753,7 +753,9 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   const fee = QUOTE_ON_CONTINUE.has(route)
     ? T.feeOnNextStep
     : shown.phone
-      ? feeText(route, line.state, briefly, (duffs) => (discreet ? shown.masked() : phoneFee(duffs, shown, fiat.text)))
+      ? feeText(route, line.state, briefly, (duffs) =>
+        discreet ? shown.masked() : route === "platformToShielded" ? phoneFeeAtMost(duffs, shown) : phoneFee(duffs, shown, fiat.text),
+      )
       : feeText(route, line.state, briefly);
   // A refusal of this very amount: Continue would only meet it again.
   const refusedHere = line.state.kind === "refused" && line.state.amount === amount;
@@ -1039,6 +1041,8 @@ function useTransferReceive(t: TransferModel, route: RouteId | "unsupported" | n
 function TransferForm({ t, pools, network, walletId, status }: { t: TransferModel; pools: Pools; network: NetworkInfo; walletId: string; status: ShieldedStatus | null }) {
   const balanceFmt = useBalanceAmount(network);
   const compact = useCompact();
+  const tr = useT();
+  const keyless = useKeyless(walletId);
   const free = useCoinJoinFree(walletId, network, { moveInPlace: pools.mixed && pools.mixed.movable > 0 ? () => t.pick("from", "mixed", pools) : undefined, sheetsMounted: true });
   const routeNow = t.route;
   const receivePools = routeNow && routeNow !== "unsupported" && isCoreRoute(routeNow) ? withMixedPools(pools, t.includeMixed) : pools;
@@ -1070,7 +1074,7 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
       </>
     );
   const route = t.route;
-  const why = route && route !== "unsupported" ? routeWhy(route, pools, t.flows) : null;
+  const why = keyless ? tr("home.keysFirst") : route && route !== "unsupported" ? routeWhy(route, pools, t.flows) : null;
   const off = route === "platformToCore" && !routeActive(route, t.flows) ? platformToCoreOff(pools) : null;
   // On a route from the Dash wallet with mixed coins included, From and Max read both sets together.
   const shownPools = route && route !== "unsupported" && isCoreRoute(route) ? withMixedPools(pools, t.includeMixed) : pools;
@@ -1078,9 +1082,9 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
     <>
       <TransferEndpoints t={t} pools={shownPools} fmt={balanceFmt} receive={receive} />
       {/* What is in CoinJoin, beside the action that frees it in place (free coins: From becomes Mixed). */}
-      {compact && t.from === "core" && shownPools.coreGapCoinJoin && <CoinJoinFree text={shownPools.coreGapCoinJoin} onFree={free.run} testId="transfer-coinjoin-free" />}
+      {compact && t.from === "core" && shownPools.coreGapCoinJoin && <CoinJoinFree text={shownPools.coreGapCoinJoin} onFree={keyless ? null : free.run} testId="transfer-coinjoin-free" />}
       {t.from === "mixed" ? (
-        <MixedTransfer t={t} pools={pools} walletId={walletId} status={status} />
+        <MixedTransfer t={t} pools={pools} walletId={walletId} status={status} keyless={keyless} />
       ) : route === "unsupported" ? (
         <p className="field-hint" role="status" data-testid="transfer-unavailable">
           {unsupportedText(t.from, t.to, pools.shielded?.spendsOff)}
@@ -1211,13 +1215,14 @@ function MixingStep({ children }: { children: ReactNode }) {
   );
 }
 
-function MixedTransfer({ t, pools, walletId, status }: { t: TransferModel; pools: Pools; walletId: string; status: ShieldedStatus | null }) {
+function MixedTransfer({ t, pools, walletId, status, keyless }: { t: TransferModel; pools: Pools; walletId: string; status: ShieldedStatus | null; keyless: boolean }) {
   const tr = useT();
   const b = useBackend();
   const mixed = pools.mixed;
   const shielded = t.to === "shielded";
   const shieldWait = shielded ? moveShieldWait(status) : null;
-  const reason = t.to === "platform" ? tr("transfer.mixedToPlatform")
+  const reason = keyless ? tr("home.keysFirst")
+    : t.to === "platform" ? tr("transfer.mixedToPlatform")
     : shielded && !pools.shielded?.active ? SHIELDED_COPY.card.inactive
     : shielded && pools.shielded?.spendsOff ? SHIELDED_SPENDS_COPY.shieldIn
     : shieldWait?.why ?? (!mixed || (!mixed.movable && (shielded || !mixed.held)) ? tr("transfer.mixedUnavailable") : null);

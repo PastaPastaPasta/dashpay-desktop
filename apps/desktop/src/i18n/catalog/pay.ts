@@ -1,6 +1,21 @@
 import type { Tree } from "../core";
 
 export const pay = {
+  /** A payment that waits for Dash on its way to the Dash wallet needs the sync. Said in its review, before anything is approved. */
+  sync: {
+    starting: "The wallet is still starting. You can send this payment in a moment.",
+    late: "The wallet is taking longer than usual to start. Nothing was paid. You can wait here or try again later.",
+    checking: "The wallet is checking its stored blocks. This can take a few minutes. You can send this payment after that.",
+    stopped: "Syncing has stopped, so this payment can't be sent. Nothing was paid.",
+    /** The wallet gave no answer whether it syncs. In the review it goes once there is one. */
+    unread: "Can't check right now whether the wallet is syncing. Nothing was paid. Try again in a moment.",
+    /** The sync stopped once Dash was moved for the payment, and before the payment itself was sent. */
+    moved: "Nothing was paid. The Dash for this payment is in your Dash wallet or on its way there. It shows once the sync runs. Then pay again from your Dash wallet.",
+    /** The same where it is not known whether that Dash was moved. */
+    movedUnknown: "Nothing was paid. The Dash for this payment may be on its way to your Dash wallet. If it is, it shows once the sync runs. Look there before you pay again. If it is there, pay from your Dash wallet.",
+    /** Follows each text about a stopped sync, as a sentence of its own. */
+    restart: "To start the sync again, restart the app.",
+  },
   notSelectable: {
     reserved: "Reserved by a payment in progress",
     locked: "Locked",
@@ -222,6 +237,8 @@ export const pay = {
     addressBook: "Address book…",
     label: "Label",
     labelHint: "Saved to your address book with the address.",
+    /** Instead of `labelHint`, while the field holds the name a payment link or a scanned code gave. */
+    linkLabelHint: "This name comes from the link and isn't saved. To save a name, write your own.",
     message: "Message",
     messageHint: "Kept with the transaction in this wallet; not sent to the payee.",
     reviewPsbt: "Review PSBT",
@@ -334,7 +351,10 @@ export const pay = {
     subtractNote: "The fee is subtracted from the amount: the payee receives the amount above.",
     /** A payment to several recipients: one of them may pay the fee from its amount. */
     /** `amount`: what was taken from that recipient's entered amount. */
+    /** `address`: always the address, whatever name stands beside it. */
     subtractNoteMany: "{amount} of the fee is subtracted from {address}'s amount: each recipient receives the amount shown.",
+    /** Under a name that a payment link or a scanned code gave for the address above it. */
+    linkLabel: "Name from the link, not verified",
     /** The row of each recipient in a payment to several. */
     recipients: { one: "{count} recipient", other: "{count} recipients" },
     changeNote: "The total includes the change: the custom change address may not belong to this wallet.",
@@ -439,8 +459,8 @@ export const pay = {
     /** The merchant's answer, said with the sent payment. */
     ack: {
       acknowledged: "The merchant confirmed the payment.",
-      /** `memo`: the merchant's own words. */
-      acknowledgedMemo: "The merchant confirmed the payment: “{memo}”",
+      /** Over the merchant's own words, on lines of their own under `acknowledged`. */
+      memo: "Message from the merchant",
       notAcknowledged: "Sent, but the merchant may not have been told. Keep the transaction ID in case they ask.",
     },
     /** dw-app's `uri.payment_request_*` refusals. */
@@ -767,6 +787,11 @@ export const pay = {
       to: "{amount} from your {source}",
       moving: "Payment pending. This can take a few minutes.",
       movingAuto: "Sending… This can take a few minutes.",
+      /** The sync stopped while the first step was on its way, or may have been; `pay.sync.restart` follows. `{resume}`:
+       * the button that goes on where the payment does not by itself. */
+      movingSyncOff: "Not paid yet. The Dash for this payment may be on its way to your Dash wallet. If it is, it shows once the sync runs, and the payment goes on by itself or when you choose {resume}.",
+      /** The sync stopped once the first step was in, before the payment itself was sent; `pay.sync.restart` follows. */
+      readySyncOff: "Not paid yet. The Dash for this payment is in your Dash wallet. The payment goes on by itself once the sync runs, or when you choose {resume}.",
       ready: "Resume this payment to send it to the recipient.",
       awaitingPassphrase: "Quick unlock didn’t send this payment. Choose {resume} to send now, or unlock with your wallet passphrase to let it send automatically.",
       readyAuto: "Sending… Keep your wallet unlocked and connected.",

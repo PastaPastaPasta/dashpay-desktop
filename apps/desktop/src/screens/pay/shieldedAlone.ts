@@ -6,13 +6,15 @@ import type { Backend } from "../../api/backend";
 import { hasCode } from "../../api/backend";
 import type { AppError, OutPoint, TxEstimate, Utxo } from "../../api/generated/types";
 import { creditsToDuffs } from "../../api/pending";
+import { onWalletRemoved } from "../../api/walletRemoved";
 import { t } from "../../i18n";
 import { moveSpend, outsideShieldedSpend, ShieldedMoveStopped, shieldedSettled } from "../../shielded/flow";
 import {
-  ARRIVAL_LIMIT_MS, ARRIVAL_POLL_MS, FEE_ROOM, feeBeyondRoom, fundableAmount, fundedEstimate, isFinal, ON_THE_WAY_MS, paymentShortfall, sizeLanding, spendsFrom,
+  ARRIVAL_LIMIT_MS, ARRIVAL_POLL_MS, FEE_ROOM, feeBeyondRoom, fundableAmount, fundedEstimate, isFinal, ON_THE_WAY_MS, paymentShortfall, refuseUnscanned, sizeLanding, spendsFrom,
   type FundedEstimate, type FundingApi, type FundingPlan, type FundingWords,
 } from "../giftCards/funding";
 import { movedNote, PayFundingRefused } from "./model";
+import { stoppedAfterMove, syncStopped, withRestart } from "./paymentSync";
 import type { DraftSpec } from "./useDraft";
 
 /** Dash moved for a payment that has not spent it: the coins at `address`, `duffs` in all. The engine gives each
@@ -24,6 +26,8 @@ interface Aside {
   known: ReadonlySet<string>;
   /** What the move asked for, as its row says it. */
   credits: bigint;
+  /** It is not known whether all of it was moved. */
+  unknown: boolean;
   /** Why the payment failed, for the next one that finds the address still unknown. */
   lost: string;
   duffs: number;
@@ -44,6 +48,10 @@ export const CUT: AppError = { code: "send.cancelled", message: "The payment end
 const asides = new Map<string, Aside[]>();
 const kept = (walletId: string): readonly Aside[] => asides.get(walletId) ?? [];
 const drop = (walletId: string, aside: Aside) => void asides.set(walletId, kept(walletId).filter((a) => a !== aside));
+
+/** The wallet was removed: one added again with its id scans its history anew. */
+export const forgetAsides = (walletId: string) => void asides.delete(walletId);
+onWalletRemoved(forgetAsides);
 
 /** Tests: nothing was moved (a fresh app). */
 export const resetAsides = () => asides.clear();
@@ -117,7 +125,8 @@ export const asideCovers = (walletId: string, duffs: number): boolean =>
   kept(walletId).some((a) => !busy(a) && (a.landed > 0 || Date.now() < a.until) && a.duffs >= duffs + FEE_ROOM);
 
 /** `spec` as Shielded pays it alone, as the review shows it; `null` where it can't. Throws where Dash an earlier
- * move left can't be read: a review that moved it again would be wrong. */
+ * move left can't be read: a review that moved it again would be wrong; and where Dash would have to move and the
+ * wallet's first scan is not done. */
 export async function estimateAlone(api: AloneApi, walletId: string, spec: DraftSpec): Promise<FundedEstimate | null> {
   const amount = fundableAmount(spec);
   if (amount === null) return null;
@@ -128,21 +137,24 @@ export async function estimateAlone(api: AloneApi, walletId: string, spec: Draft
   if (left) return alone(fundedEstimate(amount, short(left.coins), null, false, left.duffs));
   if (!spendsFrom(await api.shieldedStatus(walletId).catch(() => null))) return null;
   const move = await sizeLanding(api, walletId, (landing) => need(landing) + BigInt(FEE_ROOM));
-  return move && alone(fundedEstimate(amount, short(move.quote.transitions), move, false));
+  if (!move) return null;
+  await refuseUnscanned(api, walletId);
+  return alone(fundedEstimate(amount, short(move.quote.transitions), move, false));
 }
 
 /** Moves `plan`'s Dash and keeps it for the payment that asked: from before the move, so one a lock cut short leaves
  * word that Dash is on its way. */
 async function moveAside(api: AloneApi, walletId: string, plan: FundingPlan, credits: string, grantId: string, holder: Holder, said: FundingWords, moved: string): Promise<Aside> {
+  await refuseUnscanned(api, walletId);
   // Unread, nothing moves: a move whose answer is lost could not be found again.
   const known = new Set((await withdrawals(api, walletId)).keys());
   if (holder.cut()) throw CUT;
-  const aside: Aside = { address: null, known, credits: BigInt(credits), lost: moved, duffs: plan.arrives, until: Infinity, landed: 0, holder };
+  const aside: Aside = { address: null, known, credits: BigInt(credits), unknown: true, lost: moved, duffs: plan.arrives, until: Infinity, landed: 0, holder };
   asides.set(walletId, [...kept(walletId), aside]);
   try {
-    const outcome = await outsideShieldedSpend(walletId, () => api.shieldedMove(walletId, "core", credits, grantId, false));
+    const outcome = await outsideShieldedSpend(walletId, () => api.shieldedMove(walletId, "core", credits, grantId, false, undefined, undefined, "payment"));
     aside.address = outcome.view.address;
-    moveSpend(outcome);
+    aside.unknown = moveSpend(outcome).state === "pending";
     aside.until = Date.now() + ON_THE_WAY_MS;
     return aside;
   } catch (e) {
@@ -153,10 +165,13 @@ async function moveAside(api: AloneApi, walletId: string, plan: FundingPlan, cre
       throw e;
     }
     const lost = `${said(e)} ${moved}`;
-    Object.assign(aside, { lost, duffs: went, until: Date.now() + ON_THE_WAY_MS });
+    const unknown = !(e instanceof ShieldedMoveStopped);
+    Object.assign(aside, { unknown, lost, duffs: went, until: Date.now() + ON_THE_WAY_MS });
     if (aside.holder === holder) aside.holder = null;
     await nameLost(api, walletId, [aside]);
-    throw new PayFundingRefused(lost, true);
+    if (!(await syncStopped(api, walletId))) throw new PayFundingRefused(lost, true);
+    // A part went: the refusal says how much, and what is still in Shielded.
+    throw new PayFundingRefused(unknown ? stoppedAfterMove(true) : withRestart(said(e)), true);
   } finally {
     shieldedSettled();
   }
@@ -225,6 +240,7 @@ export async function runAlone(
           }
         }
       }
+      if (await syncStopped(api, walletId)) throw new PayFundingRefused(stoppedAfterMove(aside.unknown && aside.landed < aside.duffs), true);
       if (Date.now() + ARRIVAL_POLL_MS >= end) throw new PayFundingRefused(`${t("giftCards.funding.late")} ${moved}`, true);
       await wait(ARRIVAL_POLL_MS);
     }

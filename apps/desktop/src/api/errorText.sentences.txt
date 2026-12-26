@@ -565,6 +565,8 @@ The provider returned an invalid identifier.
     —
 Could not open the PiggyCards terms and conditions.
     The browser could not be opened.
+No gift card seller gave this address.
+    —
 No payment was recorded for this order.
     No payment is recorded for this order.
 The recorded transaction ID is invalid.
@@ -609,8 +611,8 @@ Enable experimental WalletConnect in Settings first.
     Turn on WalletConnect in Settings first.
 Unlock the wallet to use WalletConnect.
     Unlock the wallet to use WalletConnect.
-A watch-only wallet cannot connect to apps. Choose a wallet with a recovery phrase.
-    A watch-only wallet can't connect to apps. Choose a wallet with a recovery phrase.
+This wallet is watch-only. Add its file, keys or recovery phrase to connect it to apps.
+    This wallet is watch-only. Add its file, keys or recovery phrase to connect it to apps.
 
 # dw-app/src/state.rs
 This order is being deleted.

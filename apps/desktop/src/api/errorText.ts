@@ -9,7 +9,7 @@ import type { ErrorCode } from "./generated/types";
 /** An error the app raises itself, `message` its own words in the user's language: shown as it is. */
 export class Said extends Error {}
 
-type Known = Key & (`errors.${string}` | `pay.error.${string}` | "masternodes.shared.error.mainnet_send_off" | "dashpay.sign.err.feeTooHigh" | "dashpay.failure.registeredElsewhere" | `dashpay.registration.startError.${string}`);
+type Known = Key & (`errors.${string}` | `pay.error.${string}` | "masternodes.shared.error.mainnet_send_off" | "dashpay.sign.err.feeTooHigh" | "dashpay.failure.registeredElsewhereMissing" | `dashpay.registration.startError.${string}` | "dashpay.registration.availability.voteClosed");
 
 /** Codes that say what another code says, and those with nothing for a person to act on (`null`: the general
  * sentence, with the code). Every other code has a text of its own; errorWords.test.ts holds the list whole. */
@@ -81,6 +81,7 @@ export const SAME_AS: Partial<Record<ErrorCode, Known | null>> = {
   "masternode.vault_locked": "errors.unlockFully",
   "masternode.grant_invalid": "errors.authorizationExpired",
   "platform.proof_invalid": "errors.platform.unverified",
+  "platform.sync_not_ready": "errors.spv_not_running",
   "platform.trust_mismatch": "errors.platform.unverified",
   "platform.signer_unavailable": "errors.unlockFully",
   "platform.grant_invalid": "errors.authorizationExpired",
@@ -108,7 +109,8 @@ export const SAME_AS: Partial<Record<ErrorCode, Known | null>> = {
   "registration.identity_found": "dashpay.registration.startError.identityFound",
   "registration.identity_out_of_reach": "dashpay.registration.startError.identityOutOfReach",
   "registration.identity_unchecked": "dashpay.registration.startError.identityUnchecked",
-  "registration.registered_elsewhere": "dashpay.failure.registeredElsewhere",
+  "registration.registered_elsewhere": "dashpay.failure.registeredElsewhereMissing",
+  "name.contest_open": "dashpay.registration.availability.voteClosed",
   "send.invalid_address": "errors.invalid_address",
   "send.dust_amount": "errors.tooSmall",
   "send.amount_exceeds_balance": "errors.notEnough",
@@ -219,7 +221,7 @@ export const DETAILS: readonly [RegExp, Known | "dex.address.enter" | "dex.sell.
   [/WalletConnect is available on mainnet and testnet only/, "errors.walletconnect.mainnetAndTestnet"],
   [/Enable experimental WalletConnect/, "errors.walletconnect.enableFirst"],
   [/Unlock the wallet to use WalletConnect/, "errors.walletconnect.unlock"],
-  [/A watch-only wallet cannot connect to apps/, "errors.walletconnect.watchOnly"],
+  [/This wallet is watch-only\. Add its file, keys or recovery phrase to connect it to apps/, "errors.walletconnect.watchOnly"],
   [/Session has no approved wallet/, "errors.walletconnect.reconnect"],
   // Swaps.
   [/Could not reach NEAR Intents to check swap status|Could not read NEAR Intents status|Unexpected status payload/, "errors.swap.statusUnread"],

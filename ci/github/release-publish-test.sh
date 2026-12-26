@@ -463,7 +463,7 @@ refused "no Flatpak, signed release candidate (DW_SIGN_RC=1): refused"
 fs_reset
 DIST=$work/tagdist DW_FLATPAK_MISSING=1 run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 check "seven files (DW_FLATPAK_MISSING=1 or not): 8 assets with the Flatpak, notes file as it is, no warning" \
-  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 8 && ! -e "$OUT/release-notes.md" ]] && log_has "release create v0.1.0-rc.1 " && log_has "$FP" && log_has "--notes-file $here/../../docs/release/0.1.0-notes.md" && ! grep -qF "::warning::" "$work/prep.out"'
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 8 && -f "$OUT/release-notes.md" ]] && log_has "release create v0.1.0-rc.1 " && log_has "$FP" && log_has "--notes-file $OUT/release-notes.md" && cmp -s "$OUT/release-notes.md" "$here/../../docs/release/0.1.0-notes.md" && ! grep -qF "::warning::" "$work/prep.out"'
 tag_bundles 0.1.0; no_flatpak "$work/tagdist" "$work/nofp"; fs_reset
 DIST=$work/nofp DW_FLATPAK_MISSING=1 DW_ALLOW_UNSIGNED_STABLE=1 run push refs/tags/v0.1.0 "$c2" 0.1.0
 refused "no Flatpak, stable tag (even with DW_ALLOW_UNSIGNED_STABLE=1): refused, the Flatpak stays required"
@@ -597,6 +597,8 @@ check "phone builds, candidate: the notes are the notes file plus an install sec
   'log_has "--notes-file $OUT/release-notes.md" && head -n "$(wc -l < "$here/../../docs/release/0.1.0-notes.md")" "$OUT/release-notes.md" | cmp -s - "$here/../../docs/release/0.1.0-notes.md" && grep -qF "## Phone test builds" "$OUT/release-notes.md" && grep -qF "$APK_CERT" "$OUT/release-notes.md" && grep -qF "/releases/download/v0.1.0-rc.1/$APK)" "$OUT/release-notes.md" && grep -qF "/releases/download/v0.1.0-rc.1/$IPA)" "$OUT/release-notes.md" && grep -qF "unsigned" "$OUT/release-notes.md" && [[ $(notes_sum) == "$notes_before" ]]'
 check "phone builds, candidate: the notes say these are test builds that open mainnet, and never that the IPA ran on a device" \
   'grep -qF "for testers only" "$OUT/release-notes.md" && grep -qF "opens mainnet" "$OUT/release-notes.md" && grep -qF "Not yet run on a device" "$OUT/release-notes.md" && ! grep -qF "::warning::" "$work/prep.out"'
+phone_lines() { [[ $(sed -n '/^## Phone test builds$/,$p' "$OUT/release-notes.md" | grep -c .) -eq $1 ]]; }
+check "phone builds, candidate: the phone section has one line per paragraph and item (GitHub shows every line break)" 'phone_lines 4'
 DIST=$work/ph DW_ANDROID_CERT_SHA256=$APK_CERT FAKE_RELEASES=v0.1.0-rc.1 FAKE_ASSET_COUNT=11 run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 check "phone builds, candidate, rerun: the complete 11-asset release is left as it is" '[[ $status -eq 0 ]] && ! log_has "release create"'
 fs_reset
@@ -611,23 +613,23 @@ refused "an IPA that DW_IOS_MISSING says is missing: refused"
 phone_dist "$work/tagdist" "$work/ph-ipa" 0.1.0-rc.1 ipa; fs_reset
 DIST=$work/ph-ipa DW_ANDROID_MISSING=unconfigured run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 check "no candidate Android key: the IPA alone (9 assets), a ::warning::, and the notes say the key is not configured" \
-  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 9 && ! -e "$OUT/attest/$APK" ]] && ! log_has "$APK" && grep -qF "::warning::v0.1.0-rc.1 publishes no Android APK: the candidate signing key is not configured" "$work/prep.out" && grep -qF "no APK in this candidate. The candidate signing key is not configured" "$OUT/release-notes.md" && grep -qF "/$IPA)" "$OUT/release-notes.md"'
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 9 && ! -e "$OUT/attest/$APK" ]] && ! log_has "$APK" && grep -qF "::warning::v0.1.0-rc.1 publishes no Android APK: the candidate signing key is not configured" "$work/prep.out" && grep -qF "no APK in this candidate. The candidate signing key is not configured" "$OUT/release-notes.md" && grep -qF "/$IPA)" "$OUT/release-notes.md" && phone_lines 4'
 fs_reset
 DIST=$work/ph-ipa DW_ANDROID_MISSING=failed run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 check "a failed Android build or signing: the IPA alone, and the notes say the job failed" \
-  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 9 ]] && grep -qF "no APK in this candidate: its build or signing job failed" "$OUT/release-notes.md"'
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 9 ]] && grep -qF "no APK in this candidate: its build or signing job failed" "$OUT/release-notes.md" && phone_lines 4'
 fs_reset
 DIST=$work/ph-ipa run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 check "the IPA without an Android verdict: published, the notes name only what is there" \
-  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 9 ]] && ! grep -qF "**Android**" "$OUT/release-notes.md" && grep -qF "**iOS**" "$OUT/release-notes.md"'
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 9 ]] && ! grep -qF "**Android**" "$OUT/release-notes.md" && grep -qF "**iOS**" "$OUT/release-notes.md" && phone_lines 3'
 phone_dist "$work/tagdist" "$work/ph-apk" 0.1.0-rc.1 apk; fs_reset
 DIST=$work/ph-apk DW_ANDROID_CERT_SHA256=$APK_CERT DW_IOS_MISSING=1 run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 check "a failed iOS build: the APK and its SBOM (10 assets), a ::warning::, and the notes say the iOS job failed" \
-  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 10 && ! -e "$OUT/attest/$IPA" ]] && grep -qF "::warning::v0.1.0-rc.1 publishes no iOS IPA" "$work/prep.out" && grep -qF "no IPA in this candidate: its build job failed" "$OUT/release-notes.md" && grep -qF "$APK_CERT" "$OUT/release-notes.md"'
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 10 && ! -e "$OUT/attest/$IPA" ]] && grep -qF "::warning::v0.1.0-rc.1 publishes no iOS IPA" "$work/prep.out" && grep -qF "no IPA in this candidate: its build job failed" "$OUT/release-notes.md" && grep -qF "$APK_CERT" "$OUT/release-notes.md" && phone_lines 4'
 fs_reset
 DIST=$work/tagdist DW_ANDROID_MISSING=unconfigured DW_IOS_MISSING=1 run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 check "neither phone file: the eight desktop assets, and the notes name both missing files" \
-  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 8 ]] && grep -qF "candidate signing key is not configured" "$OUT/release-notes.md" && grep -qF "no IPA in this candidate" "$OUT/release-notes.md"'
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 8 ]] && grep -qF "candidate signing key is not configured" "$OUT/release-notes.md" && grep -qF "no IPA in this candidate" "$OUT/release-notes.md" && phone_lines 4'
 no_flatpak "$work/tagdist" "$work/nofp"; phone_dist "$work/nofp" "$work/ph-nofp" 0.1.0-rc.1 apk ipa; fs_reset
 DIST=$work/ph-nofp DW_FLATPAK_MISSING=1 DW_ANDROID_CERT_SHA256=$APK_CERT run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 check "no Flatpak, both phone files: 6 + 3 files and SHA256SUMS (10 assets); the notes have the Flatpak line and the phone section" \
@@ -660,7 +662,7 @@ big_notes() { python3 -I -c 'import sys; open(sys.argv[1], "w", encoding="utf-8"
 big_notes "$body_limit"; fs_reset
 publish_sh=$bigroot/ci/github/release-publish.sh DIST=$work/tagdist run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 check "a notes file of exactly 125,000 characters (250,000 bytes) and nothing added: published with it" \
-  '[[ $status -eq 0 ]] && log_has "release create v0.1.0-rc.1 " && log_has "--notes-file $bigroot/ci/github/../../docs/release/0.1.0-notes.md"'
+  '[[ $status -eq 0 ]] && log_has "release create v0.1.0-rc.1 " && cmp "$OUT/release-notes.md" "$bigroot/docs/release/0.1.0-notes.md"'
 fs_reset
 publish_sh=$bigroot/ci/github/release-publish.sh DIST=$work/ph-nofp DW_FLATPAK_MISSING=1 DW_ANDROID_CERT_SHA256=$APK_CERT run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 check "the same notes with the Flatpak line and the phone section: prepare refuses it before anything is staged or written, naming the size" \
@@ -1256,6 +1258,50 @@ check "the candidate overlay carries only the two pinned feed URLs of updates.rs
 if [[ $rc_conf -ne 0 ]]; then cat "$work/rc-conf.out" >&2; fi
 export GITHUB_SHA=$c2
 
+# --- changes_since: a candidate's page lists what merged since the tag before it
+ch=$work/changes
+git init -q "$ch"
+ch_git() { git -C "$ch" -c user.name=t -c user.email=t@example.com "$@"; }
+ch_commit() { ch_git commit -q --allow-empty -m "$1"; }
+# The dates set the order of the tags.
+ch_tag() { GIT_COMMITTER_DATE="2026-01-0$2T00:00:00Z" ch_git tag -a "$1" -m x; }
+changes() { # changes <tag>: runs the function by itself, as publish does
+  (cd "$ch" && tag=$1 sha=$(git rev-parse "$1^{commit}") repo=o/r &&
+    eval "$(sed -n '/^changes_since() {/,/^}/p' "$here/release-publish.sh")" && changes_since) > "$work/changes.out"
+}
+ch_commit one; ch_tag v1.0.0 1
+ch_commit "merge: fix(send): a (#2)"; ch_commit "merge: docs: b (#3)"; ch_tag v1.0.1-rc.1 2
+ch_commit "merge: feat(pay): c (#4)"; ch_commit "merge: test(pay): d (#5)"; ch_tag v0.0.0-rel1 3; ch_commit "fix: e (#6)"; ch_tag v1.0.1-rc.2 4
+ch_tag v1.0.1-rc.3 5
+printf '<details>\n<summary><strong>Changes since v1.0.0</strong></summary>\n\n- fix(send): a (#2)\n- and 1 more\n\n[Every commit](https://github.com/o/r/compare/v1.0.0...v1.0.1-rc.1)\n\n</details>\n' > "$work/changes-rc1"
+check "changes: the first candidate of a version lists what merged since the last stable release" \
+  'changes v1.0.1-rc.1 && cmp "$work/changes.out" "$work/changes-rc1"'
+printf '<details>\n<summary><strong>Changes since v1.0.1-rc.1</strong></summary>\n\n- feat(pay): c (#4)\n- fix: e (#6)\n- and 1 more\n\n[Every commit](https://github.com/o/r/compare/v1.0.1-rc.1...v1.0.1-rc.2)\n\n</details>\n' > "$work/changes-rc2"
+check "changes: the next one lists features, then fixes, since the candidate before it, whatever other tags lie between" \
+  'changes v1.0.1-rc.2 && cmp "$work/changes.out" "$work/changes-rc2"'
+check "changes: a second tag on one commit lists the same" \
+  'changes v1.0.1-rc.3 && sed "s/rc\.3)/rc.2)/" "$work/changes.out" | cmp - "$work/changes-rc2"'
+check "changes: nothing without an earlier tag" 'changes v1.0.0 && [[ ! -s "$work/changes.out" ]]'
+for i in $(seq 160); do ch_commit "fix: number $i"; done; ch_tag v1.0.1-rc.4 6
+check "changes: 150 lines at most, and the rest counted" \
+  'changes v1.0.1-rc.4 && [[ $(grep -c "^- fix" "$work/changes.out") -eq 150 ]] && grep -qxF -- "- and 10 more" "$work/changes.out"'
+ch_commit 'fix(x)!: [a](https://b) ![c](d) <s> `e` @f &#64;h \g *i* _j_ ~~k~~ $l$ (#7)'; ch_commit $'fix(y): cr\r~~~\r# h (#8)'; ch_tag v1.0.1-rc.5 7
+cat > "$work/changes-odd" <<'ODD'
+- fix(x)\!: \[a\](https://b) \!\[c\](d) \<s\> \`e\` @&#8203;f &amp;#64;h \\g \*i\* \_j\_ \~\~k\~\~ &#8203;$&#8203;l&#8203;$&#8203; (#7)
+- fix(y): cr \~\~\~ # h (#8)
+ODD
+check "changes: a title makes no link, image, tag, code, emphasis, math, mention or second line" \
+  'changes v1.0.1-rc.5 && grep "^- " "$work/changes.out" | cmp - "$work/changes-odd"'
+page() ( # page <limit>: a candidate's page of a list, notes and a phone section
+  tag=v1.0.1-rc.2 under_test=0 body_limit=$1
+  changes_since() { printf 'list\n'; }
+  release_text() { printf 'notes\n\nphone\n'; }
+  eval "$(sed -n '/^tag_body() {/,/^}/p' "$here/release-publish.sh")"
+  tag_body
+)
+check "changes: above the notes when the page has room, to the last character" '[[ "$(page 19)" == list$'"'\\n\\n'"'notes$'"'\\n\\n'"'phone ]]'
+check "changes: left out when the page would be too long" '[[ "$(page 18)" == notes$'"'\\n\\n'"'phone ]]'
+
 # --- stable_notes: one notes file, a candidate's wording and a stable release's
 sn() { # sn FILE: stable_notes from release-publish.sh, alone; output in $work/sn.out, sets $sn_rc
   sn_rc=0
@@ -1274,6 +1320,52 @@ for notes_file in "$here/../../docs/release/"[0-9]*-notes.md; do
   sn "$notes_file"
   check "stable notes: ${notes_file##*/} renders for a stable release, with no marker left" \
     '[[ $sn_rc -eq 0 && -s "$work/sn.out" ]] && ! grep -qE "^(<!-- /?candidate -->|<!-- stable|/stable -->)$" "$work/sn.out"'
+done
+# --- the layout of a release page (CHECKLIST.md §3): GitHub shows every line break of a body, and Markdown in a <details>
+# section only between blank lines. The notes up to 1.0.0 are older than this rule.
+layout() { # layout FILE: prints each line of a release body that breaks the rule, fails when there is one
+  python3 -I - "$1" <<'PY'
+import re, sys
+
+text = re.sub(r"<!--.*?-->", lambda m: "\n" * m.group().count("\n"), open(sys.argv[1], encoding="utf-8").read(), flags=re.S)
+lines = text.split("\n") + [""]
+own_line = re.compile(r"\s*([-*+] |\d+[.)] |#{1,6} |\||<|```|~~~)")
+source = open(sys.argv[1], encoding="utf-8").read().split("\n") + [""]
+bad, fence, before = [], False, ""
+for n, line in enumerate(lines[:-1], 1):
+    if line.lstrip("> \t").startswith(("```", "~~~")):
+        fence, before = not fence, ""
+        continue
+    if fence:
+        continue
+    if "</summary>" in line and source[n].strip():
+        bad.append(f"line {n}: no blank line after </summary>")
+    if line.strip() == "</details>" and lines[n - 2].strip():
+        bad.append(f"line {n}: no blank line before </details>")
+    prose = re.sub(r"^\s*>\s?", "", line)
+    if prose.strip() and before and not own_line.match(prose):
+        bad.append(f"line {n}: continues the line above: {prose.strip()[:60]}")
+    before = "" if re.match(r"\s*(#{1,6} |\||<|\[!)", prose) else prose.strip()
+print("\n".join(bad))
+sys.exit(bool(bad))
+PY
+}
+for notes_file in "$here/../../docs/release/"[0-9]*-notes.md; do
+  case "${notes_file##*/}" in 0.*-notes.md | 1.0.0-notes.md) continue ;; esac
+  sn "$notes_file"
+  check "layout: ${notes_file##*/} has no wrapped text and blank lines inside each <details>, for a candidate and a stable release" \
+    'layout "$notes_file" >&2 && layout "$work/sn.out" >&2'
+done
+check "layout: the generated list of a candidate's changes keeps to it" 'layout "$work/changes-rc2" >&2 && layout "$work/changes.out" >&2'
+printf '%s\n' '1) one' '2) two' '' '~~~' 'a' 'b' '~~~' '' '> ```' '> a' '> b' '> ```' '' $'\t```' $'\ta' $'\tb' $'\t```' > "$work/fences.md"
+check "layout: takes numbered lists and fenced code, also quoted or indented" 'layout "$work/fences.md" >&2'
+printf '%s\n' '- one' '  two' > "$work/wrapped.md"
+printf '%s\n' '> [!NOTE]' '> one' '> two' > "$work/quoted.md"
+printf '%s\n' '<details>' '<summary>a</summary>' '- one' '' '</details>' > "$work/tight.md"
+printf '%s\n' '<details>' '<summary>a</summary>' '' '- one' '</details>' > "$work/tight-end.md"
+printf '%s\n' '<details>' '<summary>a</summary>' '<!-- candidate -->' '- one' '' '</details>' > "$work/tight-marker.md"
+for broken in wrapped quoted tight tight-end tight-marker; do
+  check "layout: refuses a $broken body" '! layout "$work/$broken.md" > /dev/null'
 done
 sn "$here/../../docs/release/1.0.0-notes.md"
 check "stable notes: 1.0.0 says that its installer and checksums are signed, and nothing about unsigned ones or phone builds" \

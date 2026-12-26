@@ -2,26 +2,28 @@
 // `Platform` signal re-reads them (events.ts); the status and the main identity are the shell's
 // (`useDashPayShell`).
 
-import { useEffect, useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { notifyManager, useQuery, useQueryClient } from "@tanstack/react-query";
 import { hasCode, type Backend } from "../api/backend";
-import type { DashPayStatus, NameAvailability, NetworkInfo, NetworkKind, RegistrationQuote, RegistrationStatus } from "../api/generated/types";
+import type { DashPayStatus, NameAvailability, NetworkInfo, RegistrationQuote, RegistrationStatus, ShieldedReadiness } from "../api/generated/types";
 import { useDebounced } from "../app/useDebounced";
 import { effectiveDashPayStatus, settleCreatedWallet } from "../app/createdWallet";
 import { creditsToDuffs, creditsToDuffsUp } from "../api/pending";
-import { keys, mainIdentityOf, mainSummaryOf, useBackend, useLockStatus, useSyncStatus, useWallets } from "../api/queries";
+import { keys, mainIdentityOf, mainSummaryOf, useBackend, useKeyless, useLockStatus, useShieldedStatus, useSyncStatus, useWallets } from "../api/queries";
 import { WAITS_FOR_NETWORK } from "../api/queryDefaults";
 import { useUi } from "../app/ui";
 import { useDisplay } from "../format/display";
 import { useModel } from "../onboarding/model";
 import { isSyncing, syncPercent } from "../format/sync";
 import { isPlatformRefusal, type PaySource, type PayWithInputs } from "./payWith";
-import { AVAILABILITY_DEBOUNCE_MS, isRunning } from "./registration";
+import { nameAnswers, type nameRefusal } from "./nameAnswers";
+import { AVAILABILITY_DEBOUNCE_MS, closedVoteLine, goneCode, isRunning, type GoneCode } from "./registration";
 import { AvailabilityChecker, needsAvailability, suggest } from "./instantName";
-import { canShowName, contestRow, voteLeft, needsTemporaryLookup, registrationOffered, rereadAfterSecond, rowSecond, shownName, temporaryOutcome, type AskedTemporary, type InstantInputs, type NamesRead } from "./instantOffer";
-import { QUOTE_REQUEST, READINESS_FAILED, SHIELDED_NOT_OFFERED, type StatusInputs } from "./status";
+import { canShowName, contestRow, voteLeft, needsTemporaryLookup, registrationOffered, rereadAfterSecond, rereadAtClose, rowSecond, shownName, temporaryOutcome, type AskedTemporary, type InstantInputs, type NamesRead } from "./instantOffer";
+import { namesState, QUOTE_REQUEST, READINESS_FAILED, SHIELDED_NOT_OFFERED, type StatusInputs } from "./status";
 import { identityRequest, invitationRequest, platformRequest, shieldedRequest, type RegistrationWizard } from "./wizard";
-import { noteShieldedRegistrations } from "../shielded/flow";
+import { noteShieldedRegistrations, shieldedClosedReason } from "../shielded/flow";
+import { shieldedSpendsOff } from "../shielded/spends";
 
 export const dashpayKeys = {
   registrationsAll: ["dashpay", "registrations"] as const,
@@ -73,36 +75,68 @@ export function useRegistrations(walletId: string, enabled = true) {
   });
 }
 
-/** Step 1's reads (F4): the offline checklist at once, the network's availability once the
- * typing settled and the label is valid. `pending` until the availability answers for the label
- * as typed now. */
-export function useNameChecks(walletId: string, label: string) {
+const nameKey = (walletId: string, label: string, network: NetworkInfo) => JSON.stringify([network.dirName, walletId, label]);
+
+/** The network's answer about a name, which says whether its vote takes anyone new: that depends on the time, so every
+ * step that shows it reads it again, and it is kept only as long as a step has it. A failed lookup is "could not check":
+ * the start decides (D3). Which answer counts is `NameAnswers`' to say. */
+const availabilityRead = (b: Pick<Backend, "nameAvailability">, walletId: string, label: string, network: NetworkInfo) => ({
+  queryKey: dashpayKeys.availability(walletId, label),
+  queryFn: async (): Promise<NameAvailability> => {
+    const asked = nameAnswers.ask();
+    const answer = await b.nameAvailability(walletId, label).catch((): NameAvailability => ({ kind: "unknown" }));
+    return nameAnswers.heard(nameKey(walletId, label, network), asked, answer);
+  },
+  staleTime: 0,
+  gcTime: 0,
+});
+
+/** `availabilityRead` while `enabled`, read once more when the vote it tells of closes. The last answer stays while the
+ * same name is read again. */
+function useAvailability(walletId: string, label: string, network: NetworkInfo, enabled: boolean): NameAvailability | undefined {
   const b = useBackend();
-  const settled = useDebounced(label, AVAILABILITY_DEBOUNCE_MS);
-  const check = useUsernameCheck(label);
-  const availability = useQuery({
-    queryKey: dashpayKeys.availability(walletId, settled),
-    queryFn: () => b.nameAvailability(walletId, settled),
-    enabled: settled === label && check.data?.valid === true,
-    retry: false,
-  });
-  // A failed lookup is "could not check": the start decides (D3). While the typing settles the
-  // answer is `pending`, which every reader checks first.
-  const answer = availability.isError ? ({ kind: "unknown" } as const) : availability.data;
-  return { check: check.data, availability: answer, pending: settled !== label || availability.isFetching };
+  const { data, refetch } = useQuery({ ...availabilityRead(b, walletId, label, network), enabled });
+  const name = nameKey(walletId, label, network);
+  const late = useRef(new Set<string>());
+  useEffect(() => (enabled ? rereadAtClose(network.kind, name, data, () => void refetch(), late.current) : undefined), [enabled, network.kind, name, data, refetch]);
+  const newest = () => nameAnswers.newest(name);
+  useSyncExternalStore(nameAnswers.subscribe, newest, newest);
+  return nameAnswers.shown(name, data);
 }
 
-/** How long the network votes on `label`, as the name step says it (`voteLeft`), from that step's
- * availability answer. It only subscribes to that answer (no read of its own), which keeps it in
- * the cache while Confirm shows. */
-export function useVoteFor(walletId: string, label: string, network: NetworkKind): string | null {
+/** Step 1's reads (F4): the offline checklist at once, the network's availability once the
+ * typing settled and the label is valid. `pending` until the availability answers for the label
+ * as typed now. `ask` reads it once more and answers when the step shows what it said. */
+export function useNameChecks(walletId: string, label: string, network: NetworkInfo) {
   const b = useBackend();
-  const availability = useQuery<NameAvailability>({
-    queryKey: dashpayKeys.availability(walletId, label),
-    queryFn: () => b.nameAvailability(walletId, label),
-    enabled: false,
-  }).data;
-  return voteLeft(network, availability);
+  const client = useQueryClient();
+  const settled = useDebounced(label, AVAILABILITY_DEBOUNCE_MS);
+  const check = useUsernameCheck(label);
+  const asks = settled === label && check.data?.valid === true;
+  const availability = useAvailability(walletId, settled, network, asks);
+  const ask = async (): Promise<NameAvailability> => {
+    const read = availabilityRead(b, walletId, label, network);
+    await client.cancelQueries({ queryKey: read.queryKey, exact: true });
+    const answer = await read.queryFn();
+    client.setQueryData(read.queryKey, answer);
+    await new Promise<void>((shown) => notifyManager.schedule(shown));
+    return answer;
+  };
+  return { check: check.data, availability, pending: settled !== label || (asks && availability === undefined), ask };
+}
+
+/** The vote on `label`, for the steps after the name's, as the network says now: how long it still runs, as the name step
+ * says it (`voteLeft`), and why nobody new gets the name any more (`goneCode`; `identity`: whose it may be). A name without
+ * a vote is not asked about. `refusal`: a start was refused for it, so the last answer is old. */
+export function useVote(walletId: string, label: string, network: NetworkInfo, identity: string | null = null, refusal: ReturnType<typeof nameRefusal> = null): { left: string | null; closed: GoneCode | null } {
+  const client = useQueryClient();
+  const contested = useUsernameCheck(label).data?.contested === true;
+  const availability = useAvailability(walletId, label, network, contested);
+  const key = nameKey(walletId, label, network);
+  useEffect(() => {
+    if (refusal !== null && nameAnswers.refused(key, refusal)) void client.invalidateQueries({ queryKey: dashpayKeys.availability(walletId, label) });
+  }, [client, refusal, walletId, label, key]);
+  return { left: voteLeft(network.kind, availability), closed: goneCode(availability, identity) };
 }
 
 /** The instant form's reads (D4 reversed): the offline checklist of `candidate` at once, its
@@ -231,8 +265,15 @@ export const shieldedReadinessKey = (walletId: string, identityOnly: boolean) =>
 /** The "Pay with" step's Shielded row (C-funding F16): the quote's readiness, for the label the
  * Join page quotes (the denomination covers a plain name; the engine ignores the request's). A
  * read that failed is `READINESS_FAILED`, unless an earlier one answered, and is made again while
- * the page is open: no event may come that asks for it. `null` while unread. */
+ * the page is open: no event may come that asks for it. With spends from Shielded turned off, which
+ * the engine refuses as it does an unanswered read, it is not offered. `null` while unread. */
 export function useShieldedReadiness(walletId: string, enabled = true, identityOnly = false) {
+  return useShieldedRead(walletId, enabled, identityOnly).readiness;
+}
+
+/** The same, with how its latest read went: an earlier answer is kept while a later read runs or
+ * fails, and says nothing of what arrived since. */
+export function useShieldedRead(walletId: string, enabled = true, identityOnly = false): { readiness: ShieldedReadiness | null; latest: "reading" | "read" | "failed" } {
   const b = useBackend();
   const read = useQuery({
     queryKey: shieldedReadinessKey(walletId, identityOnly),
@@ -250,9 +291,17 @@ export function useShieldedReadiness(walletId: string, enabled = true, identityO
     retry: false,
     refetchInterval: (q) => (q.state.status === "error" ? READINESS_AGAIN_MS : false),
   });
-  if (!enabled) return null;
-  return read.data === undefined && read.isFetched ? READINESS_FAILED : (read.data?.readiness ?? null);
+  const spendsOff = shieldedSpendsOff(useShieldedStatus(walletId, false, enabled).data);
+  if (!enabled) return { readiness: null, latest: "read" };
+  if (spendsOff) return { readiness: SHIELDED_NOT_OFFERED, latest: "read" };
+  return {
+    readiness: read.data === undefined && read.isFetched ? READINESS_FAILED : (read.data?.readiness ?? null),
+    latest: read.isFetching ? "reading" : read.isError ? "failed" : "read",
+  };
 }
+
+/** Whether the wallet's Shielded store stays closed this session (`shielded.store_closed`). */
+export const useShieldedClosed = (walletId: string, enabled = true) => shieldedClosedReason(useShieldedStatus(walletId, false, enabled).error) !== null;
 
 /** The "Pay with" step's Platform row (C-funding F19): a plain name's quote from the Platform
  * balance, or its refusal, which is the row's reason; `undefined` while unread. */
@@ -401,6 +450,7 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
   const registration = useStatusRegistration(walletId, effective);
   const instant = useInstantInputs(walletId, effective);
   const lock = useLockStatus().data;
+  const keyless = useKeyless(walletId);
   const display = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const summary = mainSummaryOf(identities, main);
@@ -409,6 +459,9 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
     mainName: shownName(summary.mainName, instant),
     names: summary.names.filter((name) => canShowName(name, instant)),
   } : summary;
+  // Only an identity without a username asks why: any other's Home reads no more than it shows.
+  const nameless = effective?.kind === "ready" && namesState(shown) === "none";
+  const rows = useRegistrations(walletId, nameless);
   return {
     inputs: {
       status: effective,
@@ -425,7 +478,10 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
       date: (secs) => new Date(secs * 1000).toLocaleDateString(b.locale, { year: "numeric", month: "short", day: "numeric" }),
       amount: (duffs) => `${display.exact(duffs)} ${display.name}`,
       discreet,
+      closedVote: nameless ? closedVoteLine(rows.data, main) : null,
+      closedVoteUnread: nameless && !rows.isFetched,
       instant,
+      keyless,
     },
     retry: () => void status.refetch(),
   };

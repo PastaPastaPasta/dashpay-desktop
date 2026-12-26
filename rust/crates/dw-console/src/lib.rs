@@ -50,7 +50,8 @@ pub enum ConsoleFailure {
 pub struct ConsolePayment {
     pub address: String,
     pub amount: u64,
-    pub subtract_fee: bool,
+    /// With the fee taken out of `amount`, what the payee then gets.
+    pub received: Option<u64>,
 }
 
 /// Core RPC help categories, in `help` order.

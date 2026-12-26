@@ -6228,6 +6228,7 @@ fn kill9_chain_data_deleted_in_part_is_looked_through_again() {
             let files = || std::fs::read_dir(data.join("spv/filters")).map_or(0, |d| d.count());
             while files() == DELETION_FILES as usize {
                 assert!(std::time::Instant::now() < deadline, "nothing is deleted");
+                std::thread::sleep(std::time::Duration::from_millis(5));
             }
             child.kill().unwrap();
             child.wait().unwrap();

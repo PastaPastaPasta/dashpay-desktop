@@ -6,16 +6,19 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dashcore::hashes::sha256;
-use dw_engine::{DashNetwork, NetworkSession, WalletId};
-use dw_vault::LockState;
+use dw_engine::platform::{
+    PlatformError, ShieldedError, ShieldedInvoice, ShieldedSendOptions, ShieldedSpendState,
+};
+use dw_engine::{AddressChain, AddressFilter, DashNetwork, NetworkSession, WalletId};
+use dw_vault::{CREDITS_PER_DUFF, LockState};
 use zeroize::Zeroizing;
 
 use super::cardsrelay::{self, ACCESS_REFUSED, CardsRelay, CrError, NOT_OFFERED, OrderResponse, TokenPair};
 use super::store::{AccessToken, WalletStore};
 use super::{
-    CardsRelayAccount, CardsRelayCard, CardsRelayMerchant, CardsRelayOrder, CardsRelayOrderDetails,
-    CardsRelayOrderReason, CardsRelayOrderStatus, CardsRelayRefund, CardsRelaySaving, GiftInvoice, checked_id, claim_url,
-    fail, logo_cache_dir, now, refuse_if_paid,
+    CardsRelayAccount, CardsRelayCard, CardsRelayMerchant, CardsRelayNetwork, CardsRelayOrder, CardsRelayOrderDetails,
+    CardsRelayOrderReason, CardsRelayOrderStatus, CardsRelayRefund, CardsRelaySaving, GiftInvoice, checked_id,
+    fail, logo_cache_dir, now, redeem_page, refuse_if_paid,
 };
 use crate::error::AppError;
 use crate::settings;
@@ -24,6 +27,8 @@ use crate::state::{AppState, parse_wallet_id};
 const SESSION: &str = "giftcards.session.cardsrelay";
 const ORDER: &str = "giftcards.cardsrelay.order.";
 const ORDER_PURPOSE: &str = "giftcards.cardsrelay.order";
+/// The address [`shielded_refund_address`] issued.
+const REFUND: &str = "giftcards.cardsrelay.refund";
 /// An access token lives 900 s; it is renewed a minute early.
 const ACCESS_SECS: u64 = 900;
 /// CardsRelay's payment window is 30 minutes; the wallet stops a first
@@ -114,6 +119,15 @@ struct StoredSession {
 }
 
 const PRICE_CHANGED: &str = "CardsRelay changed this order's price.";
+/// Whether an order on mainnet may be paid from Shielded, as one on testnet
+/// may. Off until a first order was paid that way there with real money. The
+/// page asks each listing (`CardsRelayMerchant::shielded`).
+const SHIELDED_ON_MAINNET: bool = false;
+
+fn takes_shielded(network: &DashNetwork) -> bool {
+    SHIELDED_ON_MAINNET || !matches!(network, DashNetwork::Mainnet)
+}
+
 const CARD_PRICE_CHANGED: &str = "CardsRelay changed this card's price. Check the new one and try again.";
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -320,6 +334,30 @@ impl<'a> CardsRelayContext<'a> {
             .ok_or_else(|| fail("This CardsRelay order is unavailable."))
     }
 
+    /// The recorded refund address. One that can't be read counts as none, so
+    /// the next order records another: each order keeps its own.
+    async fn kept_refund_address(&self) -> Result<Option<String>, AppError> {
+        let rows = self.rows().await?;
+        let Some((_, sealed)) = rows.iter().find(|(key, _)| key == REFUND) else {
+            return Ok(None);
+        };
+        Ok(self
+            .store
+            .open_ctx(REFUND, sealed)
+            .inspect_err(|e| {
+                tracing::warn!(wallet_id = %self.store.wallet(), code = e.code_str(), "the recorded CardsRelay refund address could not be read");
+            })
+            .ok())
+    }
+
+    async fn keep_refund_address(&self, address: &str) -> Result<(), AppError> {
+        let sealed = self.store.seal_ctx(REFUND, &address)?;
+        self.session
+            .write_gift_card_rows(vec![(self.store.wallet(), REFUND.to_owned(), Some(sealed))])
+            .await
+            .map_err(|_| super::store::storage_error())
+    }
+
     pub async fn save_order(&self, order: &StoredOrder) -> Result<(), AppError> {
         let sealed = self.store.seal_ctx(ORDER_PURPOSE, order)?;
         self.session
@@ -394,24 +432,24 @@ impl OrderResponse {
     /// than the card may cost, with any refund going where the order asked.
     pub(super) fn verify_quote(
         &self,
+        stored: &StoredOrder,
         invoice: &GiftInvoice,
-        refund_address: Option<&str>,
-        limit_cents: u32,
         network: dashcore::Network,
     ) -> Result<(), AppError> {
         if !matches!(order_status(&self.status), CardsRelayOrderStatus::Unpaid) {
             return Err(fail("This CardsRelay order is no longer awaiting payment. Refresh its status."));
         }
-        if !self.costs_at_most(limit_cents) {
+        if !self.costs_at_most(stored.limit()) {
             return Err(fail(PRICE_CHANGED));
         }
-        if self.refund_address.is_some() && self.refund_address.as_deref() != refund_address {
+        if self.refund_address.is_some() && self.refund_address != stored.view.refund_address {
             return Err(fail("CardsRelay changed this order's refund address. Get a new quote before paying."));
         }
         let uri = self
-            .dash_payment_uri()
+            .payment_uri(stored.view.network)
+            .filter(|_| self.is_on(stored.view.network))
             .ok_or_else(|| fail("CardsRelay has not returned a payable invoice. Refresh the order before paying."))?;
-        let current = GiftInvoice::parse(uri, network)?;
+        let current = stored.view.network.invoice(uri, network)?;
         if current.address() != invoice.address() || current.duffs() != invoice.duffs() {
             return Err(fail("The CardsRelay invoice changed. Get a new quote before paying."));
         }
@@ -430,10 +468,7 @@ fn card_view(card: &cardsrelay::Card) -> CardsRelayCard {
     CardsRelayCard {
         number: clean_text(card.number.as_deref()),
         pin: clean_text(card.pin.as_deref()),
-        redeem_host: card
-            .redeem_url
-            .as_deref()
-            .and_then(claim_url)
+        redeem_host: redeem_page(card.redeem_url.as_deref(), card.number.as_deref())
             .and_then(|url| url.domain().map(str::to_owned)),
         redeem_challenge: clean_text(card.redeem_url_challenge.as_deref()),
         barcode_format: barcode_value
@@ -510,12 +545,7 @@ pub(super) async fn cardsrelay_check_before_prepare(
         return Err(fail("A payment was already started for this CardsRelay order."));
     }
     let data = context.provider_order(&stored).await?;
-    data.verify_quote(
-        invoice,
-        stored.view.refund_address.as_deref(),
-        stored.limit(),
-        context.session.network().core_network(),
-    )?;
+    data.verify_quote(&stored, invoice, context.session.network().core_network())?;
     super::check_worth(state, "CardsRelay", invoice.duffs(), stored.view.cents, "USD").await?;
     let deadline = state.gift_cards.open_quote(&key)?;
     context.check()?;
@@ -607,9 +637,11 @@ pub(super) async fn cardsrelay_merchants(state: &AppState) -> Result<Vec<CardsRe
             has_logo: logo.is_some(),
             delayed: entry.delayed(),
             range: entry.mode.as_deref().is_some_and(|m| m.eq_ignore_ascii_case("range")),
+            shielded: takes_shielded(session.network()),
             countries: works_in,
             terms: None,
             instructions: None,
+            links: Vec::new(),
         });
     }
     state.gift_cards.cardsrelay_logos.set_sources(sources).await;
@@ -677,7 +709,9 @@ pub(super) async fn cardsrelay_merchant(
         return Err(fail("This CardsRelay merchant is currently unavailable."));
     }
     let CatalogNotes { countries, terms, instructions } = notes_of(state, session.network(), &merchant_id).unwrap_or_default();
-    Ok(CardsRelayMerchant { countries, terms, instructions, ..merchant_of(&details, checked_name(&name)?) })
+    let links = state.gift_cards.links.give([terms.as_deref(), instructions.as_deref()]);
+    let shielded = takes_shielded(session.network());
+    Ok(CardsRelayMerchant { shielded, countries, terms, instructions, links, ..merchant_of(&details, checked_name(&name)?) })
 }
 
 pub(super) fn merchant_of(details: &cardsrelay::MerchantDetails, name: String) -> CardsRelayMerchant {
@@ -732,9 +766,11 @@ pub(super) fn merchant_of(details: &cardsrelay::MerchantDetails, name: String) -
         has_logo: false,
         delayed: false,
         range,
+        shielded: false,
         countries: Vec::new(),
         terms: None,
         instructions: None,
+        links: Vec::new(),
     }
 }
 
@@ -769,6 +805,34 @@ fn savings_in(details: &cardsrelay::MerchantDetails, lo: u32, hi: u32) -> Vec<Ca
     savings
 }
 
+/// What the address book calls the address [`shielded_refund_address`] issued.
+const REFUND_LABEL: &str = "CardsRelay";
+
+/// The Core address a shielded order's refunds go to: one given to nobody but
+/// CardsRelay, so a refund doesn't link the card to an address this wallet
+/// shows others. Orders share it until something paid it, as each address
+/// issued counts against the wallet's gap, and beyond that while no other can
+/// be issued. `None` when none ever was and none can be.
+async fn shielded_refund_address(context: &CardsRelayContext<'_>) -> Result<Option<String>, AppError> {
+    let wallet = context.store.wallet();
+    let kept = context.kept_refund_address().await?;
+    if let Some(kept) = &kept {
+        let unused = AddressFilter { chain: Some(AddressChain::Receiving), used: Some(false) };
+        let unused = context.session.addresses(wallet, unused).await?;
+        if unused.iter().any(|a| a.address == *kept) {
+            return Ok(Some(kept.clone()));
+        }
+    }
+    match context.session.next_receive_address(wallet, Some(REFUND_LABEL.into())).await {
+        Err(dw_engine::EngineError::GapLimit) => Ok(kept),
+        issued => {
+            let address = issued?.address;
+            context.keep_refund_address(&address).await?;
+            Ok(Some(address))
+        }
+    }
+}
+
 /// What a `cents` card costs at `discount_bps`, rounded up.
 fn price_at(cents: u32, discount_bps: i32) -> u32 {
     let price = (i64::from(cents) * (10_000 - i64::from(discount_bps)) + 9_999) / 10_000;
@@ -778,7 +842,10 @@ fn price_at(cents: u32, discount_bps: i32) -> u32 {
 /// Places an order for one card and keeps it in the wallet, unless the
 /// listing now saves less than the `discount_bps` the user was shown, or the
 /// order costs more than that or gives neither its price nor that saving. Every refund of the order goes to this
-/// wallet's current receiving address. A lost answer or a busy server is
+/// wallet: to its current receiving address, or for a shielded order to
+/// [`shielded_refund_address`]. An order that has none, that is on mainnet
+/// ([`SHIELDED_ON_MAINNET`]), or that CardsRelay takes no shielded payment
+/// for, is placed as a Core one, and says so. A lost answer or a busy server is
 /// retried with the same idempotency key, so CardsRelay never creates a
 /// second order for it.
 pub(super) async fn cardsrelay_purchase(
@@ -788,6 +855,7 @@ pub(super) async fn cardsrelay_purchase(
     merchant_name: String,
     cents: u32,
     discount_bps: i32,
+    network: CardsRelayNetwork,
 ) -> Result<CardsRelayOrder, AppError> {
     checked_id(&merchant_id)?;
     let merchant_name = checked_name(&merchant_name)?;
@@ -806,21 +874,39 @@ pub(super) async fn cardsrelay_purchase(
         return Err(fail(CARD_PRICE_CHANGED));
     }
     let limit_cents = price_at(cents, discount_bps).min(price_at(cents, saving).max(cents));
-    let refund_address = context
-        .session
-        .current_receive_address(context.store.wallet())
-        .await?
-        .address;
-    let key = idempotency_key()?;
+    let own = match network {
+        CardsRelayNetwork::Shielded if takes_shielded(context.session.network()) => {
+            shielded_refund_address(&context).await?
+        }
+        _ => None,
+    };
+    let (network, refund_address) = match own {
+        Some(address) => (network, address),
+        None => (
+            CardsRelayNetwork::Core,
+            context.session.current_receive_address(context.store.wallet()).await?.address,
+        ),
+    };
+    // One key per network: a refused order made nothing, and a key names one request.
+    let (core_key, shielded_key) = (idempotency_key()?, idempotency_key()?);
     let asked = tokio::time::Instant::now();
     let client = context.client;
-    let (merchant, refund, key) = (merchant_id.as_str(), refund_address.as_str(), key.as_str());
+    let (merchant, refund) = (merchant_id.as_str(), refund_address.as_str());
+    let (core_key, shielded_key) = (core_key.as_str(), shielded_key.as_str());
     let created = context
         .with_access(|access| async move {
-            let mut tries = 0;
+            let (mut tries, mut network) = (0, network);
             loop {
-                let result = client.create_order(&access, key, merchant, cents, refund).await;
+                let key = match network {
+                    CardsRelayNetwork::Core => core_key,
+                    CardsRelayNetwork::Shielded => shielded_key,
+                };
+                let result = client.create_order(&access, key, merchant, cents, refund, network).await;
                 let wait = match &result {
+                    Err(refused) if network == CardsRelayNetwork::Shielded && refused.refuses_network() => {
+                        network = CardsRelayNetwork::Core;
+                        continue;
+                    }
                     Err(CrError::Unreachable | CrError::Unavailable) => 1,
                     Err(CrError::Declined { code, retry_after, .. }) if code == "REQUEST_IN_PROGRESS" => {
                         retry_after.unwrap_or(1).clamp(1, 5)
@@ -836,22 +922,24 @@ pub(super) async fn cardsrelay_purchase(
         })
         .await?;
     checked_id(&created.id)?;
+    let network = if created.is_on(CardsRelayNetwork::Core) { CardsRelayNetwork::Core } else { network };
     if !matches!(order_status(&created.status), CardsRelayOrderStatus::Unpaid)
         || created
             .payment_fiat_currency
             .as_deref()
             .is_none_or(|c| !c.eq_ignore_ascii_case("USD"))
         || created.refund_address.as_deref() != Some(refund_address.as_str())
+        || !created.is_on(network)
     {
         return Err(fail("CardsRelay returned an order that differs from the one asked for."));
     }
     if !created.costs_at_most(limit_cents) || !(created.states_price() || created.savings >= Some(discount_bps.into())) {
         return Err(fail(CARD_PRICE_CHANGED));
     }
-    let network = context.session.network().core_network();
+    let chain = context.session.network().core_network();
     let invoice = created
-        .dash_payment_uri()
-        .map(|uri| GiftInvoice::parse(uri, network))
+        .payment_uri(network)
+        .map(|uri| network.invoice(uri, chain))
         .transpose()?;
     if let Some(invoice) = &invoice
         && super::costs_far_over(state, invoice.duffs(), cents, "USD").await
@@ -873,6 +961,7 @@ pub(super) async fn cardsrelay_purchase(
         discount_bps: created.savings.map(clamp_bps),
         status: CardsRelayOrderStatus::Unpaid,
         reason: None,
+        network,
         invoice,
         txid: None,
         payment_unknown: false,
@@ -933,10 +1022,9 @@ pub(super) async fn cardsrelay_order_details(
     let reason = order_reason(data.reason.as_deref());
     let network = context.session.network().core_network();
     let payable = matches!(status, CardsRelayOrderStatus::Unpaid) && state.gift_cards.quote_deadline(&key).is_some();
-    let limit = stored.limit();
-    let late_invoice = if stored.view.invoice.is_none() && payable {
-        data.dash_payment_uri()
-            .and_then(|uri| GiftInvoice::parse(uri, network).ok())
+    let late_invoice = if stored.view.invoice.is_none() && payable && data.is_on(stored.view.network) {
+        data.payment_uri(stored.view.network)
+            .and_then(|uri| stored.view.network.invoice(uri, network).ok())
     } else {
         None
     };
@@ -944,7 +1032,7 @@ pub(super) async fn cardsrelay_order_details(
         Some(invoice) => super::costs_far_over(state, invoice.duffs(), stored.view.cents, "USD").await,
         None => false,
     };
-    let price_changed = payable && payment.is_none() && (far_over || !data.costs_at_most(limit));
+    let price_changed = payable && payment.is_none() && (far_over || !data.costs_at_most(stored.limit()));
     let first_invoice = late_invoice.filter(|_| !price_changed);
     let known = !matches!(status, CardsRelayOrderStatus::Unknown);
     if first_invoice.is_some() || (known && (stored.view.status != status || stored.view.reason != reason)) {
@@ -961,7 +1049,7 @@ pub(super) async fn cardsrelay_order_details(
         }
     }
     context.check()?;
-    let mut view = stored.view;
+    let mut view = stored.view.clone();
     view.status = status;
     view.reason = reason;
     view.txid = payment;
@@ -972,7 +1060,7 @@ pub(super) async fn cardsrelay_order_details(
         view.expires_at = 0;
     }
     let invoice_verifiable = !price_changed
-        && view.invoice.as_ref().is_some_and(|invoice| data.verify_quote(invoice, view.refund_address.as_deref(), limit, network).is_ok());
+        && view.invoice.as_ref().is_some_and(|invoice| data.verify_quote(&stored, invoice, network).is_ok());
     Ok(CardsRelayOrderDetails {
         invoice_verifiable,
         price_changed,
@@ -1014,8 +1102,7 @@ pub(super) async fn cardsrelay_open_claim(
     let url = cards_of(&data)
         .get(card as usize)
         .and(data.cards.as_ref().and_then(|cards| cards.get(card as usize)))
-        .and_then(|c| c.redeem_url.as_deref())
-        .and_then(claim_url)
+        .and_then(|c| redeem_page(c.redeem_url.as_deref(), c.number.as_deref()))
         .filter(|url| url.domain() == Some(host.as_str()))
         .ok_or_else(|| fail("The redemption link changed or is unavailable. Refresh the order."))?;
     context.check()?;
@@ -1034,6 +1121,9 @@ pub(super) async fn cardsrelay_delete_order(state: &AppState, wallet_id: &str, o
     let Some(deletion) = state.sends.reserve_invoice_deletion(key) else {
         return Err(fail("Finish or cancel the active payment before deleting this order."));
     };
+    if state.gift_cards.cardsrelay_paying(&key) {
+        return Err(fail("Finish or cancel the active payment before deleting this order."));
+    }
     if context.session.invoice_payment(key).await?.is_some() {
         context.check_owner(&stored).await?;
     } else {
@@ -1085,7 +1175,10 @@ pub(super) async fn cardsrelay_draft(state: &AppState, wallet_id: &str, order_id
     let context = CardsRelayContext::open(state, wallet_id).await?;
     let stored = context.stored_order(&order_id).await?;
     let key = stored.invoice_key();
-    if state.gift_cards.quote_deadline(&key).is_none() || stored.view.invoice.is_none() {
+    if state.gift_cards.quote_deadline(&key).is_none()
+        || stored.view.invoice.is_none()
+        || stored.view.network != CardsRelayNetwork::Core
+    {
         return Err(fail("The CardsRelay invoice is unavailable or has expired."));
     }
     if context.session.invoice_payment(key).await?.is_some() {
@@ -1132,12 +1225,7 @@ pub(super) async fn cardsrelay_broadcast(
         context
             .provider_order(&stored)
             .await?
-            .verify_quote(
-                invoice,
-                stored.view.refund_address.as_deref(),
-                stored.limit(),
-                context.session.network().core_network(),
-            )?;
+            .verify_quote(&stored, invoice, context.session.network().core_network())?;
     }
     let deadline = state.gift_cards.first_dispatch_deadline(&key, previous.as_deref())?;
     context.check()?;
@@ -1149,6 +1237,74 @@ pub(super) async fn cardsrelay_broadcast(
         None => super::send::broadcast(state, d, tx, prepared, Some(key)).await?,
     };
     Ok(outcome.into())
+}
+
+/// Pays a shielded order's invoice from the wallet's Shielded balance. The
+/// engine binds the order to the payment before it can leave and refuses a
+/// second one; a payment whose result is not known is the order's payment.
+/// `reviewed` is what the approval was given for: an order that asks for
+/// anything else by now is refused with `grant` unused.
+pub(super) async fn cardsrelay_pay_shielded(
+    state: &AppState,
+    wallet_id: &str,
+    order_id: String,
+    reviewed: &GiftInvoice,
+    grant: String,
+) -> Result<super::BroadcastOutcome, AppError> {
+    checked_id(&order_id)?;
+    let context = CardsRelayContext::open(state, wallet_id).await?;
+    let stored = context.stored_order(&order_id).await?;
+    let key = stored.invoice_key();
+    let invoice = stored
+        .view
+        .invoice
+        .clone()
+        .filter(|_| stored.view.network == CardsRelayNetwork::Shielded)
+        .ok_or_else(|| fail("The CardsRelay invoice is unavailable or has expired."))?;
+    if invoice != *reviewed {
+        return Err(fail("The CardsRelay invoice changed. Get a new quote before paying."));
+    }
+    if context.session.invoice_payment(key).await?.is_some() {
+        return Err(fail("A payment was already started for this CardsRelay order."));
+    }
+    let data = context.provider_order(&stored).await?;
+    data.verify_quote(&stored, &invoice, context.session.network().core_network())?;
+    super::check_worth(state, "CardsRelay", invoice.duffs(), stored.view.cents, "USD").await?;
+    let deadline = state.gift_cards.open_quote(&key)?;
+    context.check()?;
+    let _paying = state
+        .gift_cards
+        .start_cardsrelay_payment(key)
+        .ok_or_else(|| fail("A payment was already started for this CardsRelay order."))?;
+    let session = Arc::clone(&context.session);
+    let dashpay = session.dashpay(context.store.wallet());
+    // The proof takes a while: the order's own reads don't wait for it.
+    drop(context);
+    let options = ShieldedSendOptions {
+        invoice: Some(ShieldedInvoice { key, deadline }),
+        ..ShieldedSendOptions::default()
+    };
+    let credits = invoice.duffs().saturating_mul(CREDITS_PER_DUFF);
+    let sent = dashpay
+        .shielded_send(invoice.address().to_owned(), credits, None, grant, options)
+        .await;
+    let recorded = session.invoice_payment(key).await.map_err(drop);
+    payment_outcome(recorded, sent.map(|o| o.state))
+}
+
+/// What a shielded payment came to, from the order's payment `recorded` after
+/// it. It is sent only once Platform executed it, and the send's own refusal
+/// stands only where the order reads unpaid.
+fn payment_outcome(
+    recorded: Result<Option<String>, ()>,
+    sent: Result<ShieldedSpendState, ShieldedError>,
+) -> Result<super::BroadcastOutcome, AppError> {
+    match (recorded, sent) {
+        (Ok(Some(txid)), Ok(ShieldedSpendState::Done)) => Ok(super::BroadcastOutcome { txid }),
+        (Ok(None), Err(e)) => Err(e.into()),
+        // It may still go through, or nothing here says which transition went.
+        (_, _) => Err(PlatformError::BroadcastUnknown { artifact: "shielded transfer".into() }.into()),
+    }
 }
 
 #[cfg(test)]

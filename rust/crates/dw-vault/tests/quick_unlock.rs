@@ -989,6 +989,256 @@ fn replaced_copies(fx: &Fixture) -> Vec<(std::path::PathBuf, Vec<u8>)> {
     copies
 }
 
+/// Start over: an empty vault under a new passphrase, the old file kept
+/// beside it. What was sealed to a wallet's seed opens again once that
+/// wallet is back; what only the old key opened does not.
+#[test]
+fn a_start_over_leaves_an_empty_vault_and_keeps_every_old_file() {
+    let fx = Fixture::new();
+    let v = fx.open();
+    assert_eq!(v.start_over(OTHER), Err(VaultError::NoVault));
+    v.create(Some(PASS)).unwrap();
+    v.store_wallet_secret(&wallet(1), &secret(1)).unwrap();
+    v.store_wallet_secret(&wallet(2), &secret(2)).unwrap();
+    let card = v
+        .seal_wallet_data(&wallet(1), "giftcards.order", b"code")
+        .unwrap();
+    let note = v.seal_shielded_metadata("w1", "row", b"for lunch").unwrap();
+    assert!(
+        matches!(v.start_over(OTHER), Err(VaultError::InvalidArgument(_))),
+        "an open vault"
+    );
+    v.unlock(PASS, UnlockScope::MixingOnly).unwrap();
+    assert_eq!(v.status().state, LockState::UnlockedMixingOnly);
+    assert!(
+        matches!(v.start_over(OTHER), Err(VaultError::InvalidArgument(_))),
+        "one opened for mixing"
+    );
+    v.unlock(PASS, UnlockScope::Full).unwrap();
+    v.lock_for_mixing();
+    assert_eq!(v.status().state, LockState::Locked);
+    assert!(
+        matches!(v.start_over(OTHER), Err(VaultError::InvalidArgument(_))),
+        "one that locked and goes on mixing"
+    );
+    v.lock();
+    let first = fx.raw();
+    assert!(matches!(
+        v.start_over(b""),
+        Err(VaultError::PassphraseRejected(_))
+    ));
+    assert_eq!(fx.raw(), first);
+
+    let id = v.vault_id();
+    assert_eq!(v.start_over(OTHER).unwrap(), vec![wallet(1), wallet(2)]);
+    assert_ne!(v.vault_id(), id);
+    let status = v.status();
+    assert_eq!(status.state, LockState::Unlocked);
+    assert_eq!(status.wallets_with_secrets, Vec::<[u8; 32]>::new());
+    assert!(v.holds_nothing());
+    assert_eq!(status.replaced_vault_copies, 1);
+    assert!(matches!(
+        v.open_wallet_data(&wallet(1), "giftcards.order", &card),
+        Err(VaultError::NoSecret)
+    ));
+    v.store_wallet_secret(&wallet(1), &secret(1)).unwrap();
+    assert_eq!(
+        &v.open_wallet_data(&wallet(1), "giftcards.order", &card)
+            .unwrap()[..],
+        b"code"
+    );
+    assert!(v.open_shielded_metadata("w1", "row", &note).is_err());
+
+    // A second one, in the same second, keeps both files.
+    v.lock();
+    let second = fx.raw();
+    let reopened = fx.open();
+    assert_eq!(reopened.start_over(PASS).unwrap(), vec![wallet(1)]);
+    let mut kept: Vec<_> = replaced_copies(&fx)
+        .into_iter()
+        .map(|(_, raw)| raw)
+        .collect();
+    let mut old = vec![first, second];
+    kept.sort();
+    old.sort();
+    assert_eq!(kept, old);
+    let reopened = fx.open();
+    reopened.unlock(PASS, UnlockScope::Full).unwrap();
+    assert_eq!(reopened.status().replaced_vault_copies, 2);
+
+    // Only a wipe that asks for them deletes them, and only behind its credential.
+    assert!(
+        reopened
+            .destroy_with_copies(Credential::Passphrase(OTHER))
+            .is_err()
+    );
+    assert_eq!(replaced_copies(&fx).len(), 2);
+    // Until everything is out of the way a failure leaves every copy, and the vault to try again on: something is
+    // where the vault goes, or where the last copy goes.
+    let (vault, before) = (fx.vault_dir().join("vault.dwv"), replaced_copies(&fx));
+    let last = before[1].0.file_name().unwrap().to_string_lossy();
+    let last = last.replace(".replaced-", ".wiping-");
+    let fails = |why: &str| {
+        let wiped = reopened.destroy_with_copies(Credential::Passphrase(PASS));
+        assert!(wiped.is_err(), "{why}");
+        assert_eq!(replaced_copies(&fx), before, "{why}");
+        assert!(vault.exists(), "{why}");
+        assert_eq!(reopened.status().state, LockState::Unlocked, "{why}");
+        assert_eq!(reopened.status().replaced_vault_copies, 2, "{why}");
+    };
+    for name in ["vault.dwv.wiping", &last] {
+        std::fs::create_dir(fx.vault_dir().join(name)).unwrap();
+        fails(name);
+        std::fs::remove_dir(fx.vault_dir().join(name)).unwrap();
+    }
+    let status = reopened
+        .destroy_with_copies(Credential::Passphrase(PASS))
+        .unwrap();
+    assert_eq!(
+        (status.replaced_vault_copies, status.state),
+        (0, LockState::NoVault)
+    );
+    assert!(replaced_copies(&fx).is_empty());
+}
+
+/// Once everything is out of the way the wipe holds: a file that can't be deleted then goes at a later start,
+/// after the rest, and no vault made meanwhile loses its own copies.
+#[test]
+fn what_a_wipe_could_not_delete_goes_at_a_later_start() {
+    let fx = Fixture::new();
+    let v = fx.open();
+    v.create(Some(PASS)).unwrap();
+    v.lock();
+    v.start_over(OTHER).unwrap();
+    // `remove_file` refuses a folder.
+    std::fs::create_dir(fx.vault_dir().join("vault.dwv.replaced-stuck")).unwrap();
+    let status = v
+        .destroy_with_copies(Credential::Passphrase(OTHER))
+        .unwrap();
+    assert_eq!(
+        (status.state, status.replaced_vault_copies),
+        (LockState::NoVault, 0)
+    );
+    let left = || {
+        let mut names: Vec<_> = std::fs::read_dir(fx.vault_dir())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| n.contains("wiping"))
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(left(), ["vault.dwv.wiping", "vault.dwv.wiping-stuck"]);
+
+    v.create(Some(PASS)).unwrap();
+    v.lock();
+    v.start_over(OTHER).unwrap();
+    assert_eq!(fx.open().status().replaced_vault_copies, 1);
+    assert_eq!(left().len(), 2);
+    std::fs::remove_dir(fx.vault_dir().join("vault.dwv.wiping-stuck")).unwrap();
+    let v = fx.open();
+    assert_eq!(v.status().state, LockState::Locked);
+    assert_eq!(replaced_copies(&fx).len(), 1);
+    assert!(left().is_empty());
+}
+
+/// The app ends in the middle of a wipe that deletes the copies: the next start finishes it, but touches no
+/// copy where there is a vault again.
+#[test]
+fn a_wipe_that_stopped_is_finished_at_the_next_start() {
+    let fx = Fixture::new();
+    let v = fx.open();
+    v.create(Some(PASS)).unwrap();
+    v.lock();
+    v.start_over(OTHER).unwrap();
+    drop(v);
+    let (vault, aside) = (
+        fx.vault_dir().join("vault.dwv"),
+        fx.vault_dir().join("vault.dwv.wiping"),
+    );
+    std::fs::copy(&vault, &aside).unwrap();
+    let v = fx.open();
+    assert_eq!(v.status().state, LockState::Locked);
+    assert_eq!(replaced_copies(&fx).len(), 1);
+    assert!(!aside.exists());
+    drop(v);
+
+    std::fs::rename(&vault, &aside).unwrap();
+    let status = fx.open().status();
+    assert_eq!(
+        (status.state, status.replaced_vault_copies),
+        (LockState::NoVault, 0)
+    );
+    assert!(replaced_copies(&fx).is_empty());
+    assert!(!aside.exists() && !vault.exists());
+}
+
+/// The same after each step of the wipe: the vault moved aside, one copy, both, then one deleted, then both.
+#[test]
+fn a_wipe_is_finished_whichever_step_it_stopped_after() {
+    for gone in 0..=4 {
+        let fx = Fixture::new();
+        let v = fx.open();
+        v.create(Some(PASS)).unwrap();
+        v.lock();
+        v.start_over(OTHER).unwrap();
+        v.lock();
+        v.start_over(PASS).unwrap();
+        drop(v);
+        let aside = fx.vault_dir().join("vault.dwv.wiping");
+        std::fs::rename(fx.vault_dir().join("vault.dwv"), &aside).unwrap();
+        let copies = replaced_copies(&fx);
+        assert_eq!(copies.len(), 2);
+        for (path, _) in copies.iter().take(gone.min(2)) {
+            let name = path.file_name().unwrap().to_string_lossy();
+            let to = name.replace(".replaced-", ".wiping-");
+            std::fs::rename(path, fx.vault_dir().join(to)).unwrap();
+        }
+        // Then the deletes: the copies first, the vault last.
+        for (path, _) in copies.iter().take(gone.saturating_sub(2)) {
+            let name = path.file_name().unwrap().to_string_lossy();
+            let to = name.replace(".replaced-", ".wiping-");
+            std::fs::remove_file(fx.vault_dir().join(to)).unwrap();
+        }
+        let v = fx.open();
+        assert_eq!(v.status().state, LockState::NoVault, "after step {gone}");
+        let left = std::fs::read_dir(fx.vault_dir()).unwrap().filter(|e| {
+            let name = e.as_ref().unwrap().file_name();
+            name.to_string_lossy().starts_with("vault.dwv")
+        });
+        assert_eq!(left.count(), 0, "after step {gone}");
+        v.create(Some(PASS)).unwrap();
+        assert_eq!(v.status().replaced_vault_copies, 0);
+    }
+}
+
+/// A crash while a new vault is first written is no wipe: the kept copies stay.
+#[test]
+fn a_half_written_vault_leaves_the_kept_copies() {
+    let fx = Fixture::new();
+    let v = fx.open();
+    v.create(Some(PASS)).unwrap();
+    v.lock();
+    v.start_over(OTHER).unwrap();
+    drop(v);
+    std::fs::rename(
+        fx.vault_dir().join("vault.dwv"),
+        fx.vault_dir().join("vault.dwv.tmp"),
+    )
+    .unwrap();
+    let v = fx.open();
+    assert_eq!(v.status().replaced_vault_copies, 1);
+    assert_eq!(replaced_copies(&fx).len(), 1);
+    // A wipe that asks for the copies deletes both, also with nothing but the half-written file there.
+    v.destroy_with_copies(Credential::None).unwrap();
+    assert!(replaced_copies(&fx).is_empty());
+    let half = fx.vault_dir().join("vault.dwv.tmp");
+    assert!(!half.exists());
+    std::fs::write(&half, b"{").unwrap();
+    v.destroy_with_copies(Credential::None).unwrap();
+    assert!(!half.exists());
+}
+
 /// A phrase is no way into a vault that holds no seed for its wallet (one
 /// added watch-only, or none at all): the vault, its seeds and its
 /// passphrase stay as they were.

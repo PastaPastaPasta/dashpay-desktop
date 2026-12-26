@@ -6,7 +6,8 @@ import { afterAll, beforeEach, expect, it, vi } from "vitest";
 
 // scripts/i18n.mjs on a copy of the catalog: what keeps a translation of an older English text, or a merge, out of the
 // app, and what keeps a translator's work from being lost.
-vi.setConfig({ testTimeout: 60_000 });
+// Every test starts the script in processes of its own, on a fresh copy: on a crowded runner that takes far longer than here.
+vi.setConfig({ testTimeout: 180_000, hookTimeout: 60_000 });
 
 const app = resolve(import.meta.dirname, "../..");
 const root = mkdtempSync(join(tmpdir(), "dw-i18n-"));

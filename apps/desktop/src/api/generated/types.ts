@@ -422,6 +422,10 @@ export type BitrefillAccount = { "kind": "guest", guestEmail: string | null, } |
 
 export type BitrefillCardSecret = { code: string | null, pin: string | null, claimHost: string | null, instructions: string | null,
 /**
+ * The web addresses in `instructions`, as written there: `gift_card_open_link` opens one.
+ */
+links: Array<string>,
+/**
  * What a cashier scans, when Bitrefill gives it.
  */
 barcode: GiftBarcode | null,
@@ -436,7 +440,11 @@ extras: Array<GiftCardField>, };
 
 export type BitrefillMerchant = { id: string, name: string, country: string, currency: string, inStock: boolean, };
 
-export type BitrefillMerchantDetails = { id: string, name: string, country: string, currency: string, inStock: boolean, supportsDash: boolean, packages: Array<BitrefillPackage>, minMinor: number | null, maxMinor: number | null, stepMinor: number | null, instructions: string | null, };
+export type BitrefillMerchantDetails = { id: string, name: string, country: string, currency: string, inStock: boolean, supportsDash: boolean, packages: Array<BitrefillPackage>, minMinor: number | null, maxMinor: number | null, stepMinor: number | null, instructions: string | null,
+/**
+ * The web addresses in `instructions`, as written there: `gift_card_open_link` opens one.
+ */
+links: Array<string>, };
 
 export type BitrefillOrder = { id: string, merchantId: string, merchantName: string, currency: string, faceMinor: number, paymentMinor: number | null, status: BitrefillOrderStatus, invoice: GiftInvoice | null, txid: string | null,
 /**
@@ -526,6 +534,10 @@ savings: Array<CardsRelaySaving>, hasLogo: boolean,
  */
 delayed: boolean, range: boolean,
 /**
+ * An order for it can ask to be paid from Shielded.
+ */
+shielded: boolean,
+/**
  * The countries the card works in, as two-letter codes; `GLOBAL` for
  * any. Empty when CardsRelay doesn't say.
  */
@@ -536,9 +548,19 @@ countries: Array<string>,
  */
 terms: string | null,
 /**
- * How to redeem the card.
+ * How to redeem the card, or the address of a page that says.
  */
-instructions: string | null, };
+instructions: string | null,
+/**
+ * The web addresses in those texts, as written there: `gift_card_open_link` opens one.
+ */
+links: Array<string>, };
+
+/**
+ * How a CardsRelay order is paid: a Core transaction, or a Shielded send.
+ * Fixed when the order is placed.
+ */
+export type CardsRelayNetwork = "core" | "shielded";
 
 export type CardsRelayOrder = { id: string, merchantId: string, merchantName: string,
 /**
@@ -548,7 +570,11 @@ cents: number,
 /**
  * What CardsRelay charges for it, in US cents.
  */
-paymentCents: number | null, discountBps: number | null, status: CardsRelayOrderStatus, reason: CardsRelayOrderReason | null, invoice: GiftInvoice | null, txid: string | null, paymentUnknown: boolean,
+paymentCents: number | null, discountBps: number | null, status: CardsRelayOrderStatus, reason: CardsRelayOrderReason | null, network: CardsRelayNetwork, invoice: GiftInvoice | null,
+/**
+ * The payment: a Core txid, or a Shielded send's Platform transition.
+ */
+txid: string | null, paymentUnknown: boolean,
 /**
  * Where CardsRelay sends any refund of this order.
  */
@@ -1699,7 +1725,19 @@ pinUnknown: boolean,
  * recovery phrase was never backed up: a new PIN can be set now
  * (`replaceLostPin`), and after the next lock nothing opens it.
  */
-newPinDue?: boolean, };
+newPinDue?: boolean,
+/**
+ * The wallet is locked, the phone lost its PIN's key, and no recovery
+ * phrase in it is backed up: the vault can give way to an empty one
+ * (`startOverWithPin`).
+ */
+startOverDue?: boolean,
+/**
+ * The wallet is locked and the phone lost its key: whether the app holds a
+ * backup of it that a passphrase from before may open. Absent: none, or
+ * nothing is lost. The locked window learns no more of the backups.
+ */
+earlierBackup?: EarlierBackup, };
 
 export type DexAsset = {
 /**
@@ -1855,6 +1893,8 @@ export type DroppedNoticeRow = { txid: string, recordIndex: number,
  * What it paid this payee, in duffs, without the fee.
  */
 amount: number, timestamp: number | null, address: string | null, label: string | null, counterparty: TxCounterparty | null, };
+
+export type EarlierBackup = "here" | "unknown";
 
 /**
  * Whether an identity may send a contact request to another.
@@ -3097,6 +3137,11 @@ export type MnemonicLanguageName = "english" | "chineseSimplified" | "chineseTra
 
 export type MoveProgressStatus = { "kind": "running" } | { "kind": "done" } | { "kind": "pending" } | { "kind": "failed", code: string, };
 
+/**
+ * What a move to the wallet's own Dash wallet is for.
+ */
+export type MovePurposeName = "payment" | "own";
+
 export type MoveStage = "checkTransfer" | "coreAssetLock" | "confirmCoreLock" | "shieldedProof" | "buildPlatformWithdrawal" | "platformSubmission" | "confirmPlatformWithdrawal" | "creditPlatform" | "refreshShielded";
 
 /**
@@ -3161,7 +3206,7 @@ lastError: string | null, };
  */
 export type MyProposalState = { "kind": "feeUnsent" } | { "kind": "feePaid", confirmations: number, } | { "kind": "readyToSubmit", reason: SubmitWaitName, } | { "kind": "confirming", confirmations: number, } | { "kind": "public", status: ProposalStatusName | null, } | { "kind": "feeFailed" } | { "kind": "expired" };
 
-export type NameAvailability = { "kind": "invalid", rules: Array<UsernameRuleName>, } | { "kind": "available", contested: boolean, votePollMs: number | null, } | { "kind": "taken", owner: string | null, } | { "kind": "contestOpen", endsAt: number | null, contenders: number, } | { "kind": "locked" } | { "kind": "unknown" };
+export type NameAvailability = { "kind": "invalid", rules: Array<UsernameRuleName>, } | { "kind": "available", contested: boolean, votePollMs: number | null, } | { "kind": "taken", owner: string | null, } | { "kind": "contestOpen", endsAt: number | null, contenders: number, joinable: boolean | null, } | { "kind": "locked" } | { "kind": "unknown" };
 
 /**
  * A masternode's choice in a contested DPNS name's poll (MG-07 §1): the
@@ -3377,6 +3422,11 @@ export type OpenedNetwork = { network: NetworkInfo, lock: LockStatus,
 notice: StoreLine | null, };
 
 /**
+ * Which passphrase a backup takes on another device.
+ */
+export type OpensWithName = "today" | "own" | "earlier";
+
+/**
  * The operator's BLS public key: given, the keychain's, or the next unused.
  */
 export type OperatorChoice = { "kind": "given", publicKey: string, } | { "kind": "keychain", index: number, } | { "kind": "next_unused" };
@@ -3477,11 +3527,16 @@ host: string | null, };
 export type PaymentSourceName = "core" | "shielded" | "platform";
 
 /**
+ * Whether a payment that waits for Dash on its way can start now.
+ */
+export type PaymentSyncName = "ready" | "starting" | "checking" | "stopped" | "rescanning" | "rescanInterrupted" | "rescanFirst";
+
+/**
  * The payment a `payment` purpose is for. The engine reads whom it pays and
  * how much from here, binds the grant to that (`dw_engine::PaymentTerms`),
  * and words the phone's own prompt with it.
  */
-export type PaymentTarget = { "kind": "draft", draft: number, } | { "kind": "psbt", psbt: string, } | { "kind": "address", address: string, amountDuffs: number, subtractFee: boolean, };
+export type PaymentTarget = { "kind": "draft", draft: number, receivedDuffs: number, } | { "kind": "psbt", psbt: string, } | { "kind": "address", address: string, amountDuffs: number, receivedDuffs: number | null, };
 
 /**
  * A `dash:` URI as dash-qt reads it, extended to Platform and Shielded addresses.
@@ -3776,7 +3831,7 @@ to: string, grant: GrantRequest, };
  */
 export type PlatformChangeName = { "domain": "identities" } | { "domain": "contacts", identity: string, } | { "domain": "registration", draft: string | null, } | { "domain": "payments", identity: string, } | { "domain": "names" } | { "domain": "events", identity: string, } | { "domain": "startup" } | { "domain": "platformAddresses" } | { "domain": "shielded" };
 
-export type PlatformCode = "platform.unavailable" | "platform.timeout" | "platform.proof_invalid" | "platform.trust_mismatch" | "platform.context_unavailable" | "platform.signer_unavailable" | "platform.seed_mismatch" | "platform.insufficient_credits" | "platform.grant_invalid" | "platform.grant_exceeded" | "platform.broadcast_unknown" | "platform.will_be_sent" | "platform.cancelled" | "platform.restored" | "platform.needs_grant" | "platform.lease_revoked" | "platform.lease_expired" | "platform.feature_off" | "platform.not_implemented" | "platform.price_changed" | "platform.not_for_sale";
+export type PlatformCode = "platform.unavailable" | "platform.timeout" | "platform.proof_invalid" | "platform.trust_mismatch" | "platform.context_unavailable" | "platform.signer_unavailable" | "platform.seed_mismatch" | "platform.insufficient_credits" | "platform.grant_invalid" | "platform.grant_exceeded" | "platform.broadcast_unknown" | "platform.will_be_sent" | "platform.cancelled" | "platform.restored" | "platform.needs_grant" | "platform.lease_revoked" | "platform.lease_expired" | "platform.feature_off" | "platform.sync_not_ready" | "platform.not_implemented" | "platform.price_changed" | "platform.not_for_sale";
 
 export type PlatformFacts = { nodeId: string, p2pPort: number, httpPort: number, };
 
@@ -4959,7 +5014,7 @@ dataBase64: string, };
 /**
  * How the share sheet closed, as far as the OS tells.
  */
-export type ShareOutcome = "saved" | "shared" | "cancelled";
+export type ShareOutcome = "saved" | "shared" | "failed" | "cancelled";
 
 export type ShareReturn = { shareIndex: number, amount: number, refundAddress: string | null, mine: boolean, };
 
@@ -5012,6 +5067,15 @@ operatorReward: number, earlyPeriodBlocks: number,
  * Duffs, as received.
  */
 earlyPenalty: number, };
+
+/**
+ * What became of a copy of a listed backup (`shareBackup`).
+ */
+export type SharedBackup = {
+/**
+ * As [`BackupSummary::shared`].
+ */
+shared: boolean | null, opensWith: OpensWithName, };
 
 export type SharedCapability = {
 /**
@@ -6758,6 +6822,11 @@ coinjoinDenominated: boolean,
  */
 coinjoinRounds: number | null,
 /**
+ * On the CoinJoin account: a payment from coins picked by hand refuses
+ * it. It takes a denomination that is on an ordinary account.
+ */
+coinjoinAccount: boolean,
+/**
  * Spendable now: mature, not locked or reserved, keys available.
  */
 spendable: boolean,
@@ -6792,7 +6861,7 @@ export type UtxoFilter = { includeLocked: boolean,
  */
 fullyMixedOnly: boolean, minConfirmations: number | null, };
 
-export type VaultCode = "vault.no_vault" | "vault.already_exists" | "vault.locked" | "vault.wrong_passphrase" | "vault.throttled" | "vault.passphrase_rejected" | "vault.not_encrypted" | "vault.already_encrypted" | "vault.grant_invalid" | "vault.grant_purpose_mismatch" | "vault.credential_required" | "vault.mixing_only" | "vault.no_secret" | "vault.quick_unlock_unavailable" | "vault.attestation_unsupported" | "vault.attestation_failed" | "vault.quick_unlock_limit_exceeded" | "vault.passphrase_stale" | "vault.not_empty" | "vault.recovery_mismatch" | "vault.wallet_secret_exists" | "vault.os_store_unavailable" | "vault.corrupt";
+export type VaultCode = "vault.no_vault" | "vault.already_exists" | "vault.locked" | "vault.wrong_passphrase" | "vault.throttled" | "vault.passphrase_rejected" | "vault.not_encrypted" | "vault.already_encrypted" | "vault.grant_invalid" | "vault.grant_purpose_mismatch" | "vault.credential_required" | "vault.mixing_only" | "vault.no_secret" | "vault.quick_unlock_unavailable" | "vault.attestation_unsupported" | "vault.attestation_failed" | "vault.quick_unlock_limit_exceeded" | "vault.passphrase_stale" | "vault.not_empty" | "vault.recovery_mismatch" | "vault.wallet_secret_exists" | "vault.os_store_unavailable" | "vault.corrupt" | "vault.change_unclear";
 
 /**
  * Outcome of `recoverWithMnemonic`.

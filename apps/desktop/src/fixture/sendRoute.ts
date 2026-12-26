@@ -11,7 +11,7 @@
 import type { AppError, MoveToCoreQuote, SendRouteQuote, SendRouteSource, SendRouteView, ShieldedSpendQuote } from "../api/generated/types";
 import { paymentTerms } from "./send";
 import { CREDITS_PER_DUFF } from "../api/pending";
-import { checkGrant, HANDLERS, useGrant, wallet, type Ctx } from "./handlers";
+import { checkGrant, HANDLERS, refuseUnsynced, useGrant, wallet, type Ctx } from "./handlers";
 import { pendingHandlers } from "./pending";
 import { FIXTURE_NOW } from "./wallet";
 
@@ -76,7 +76,7 @@ function quote(ctx: Ctx, walletId: string, source: SendRouteSource, recipient: s
   };
 }
 
-const step2Terms = (ctx: Ctx, walletId: string, address: string, amountDuffs: number) => paymentTerms(ctx.world, walletId, { kind: "address", address, amountDuffs, subtractFee: false });
+const step2Terms = (ctx: Ctx, walletId: string, address: string, amountDuffs: number) => paymentTerms(ctx.world, walletId, { kind: "address", address, amountDuffs, receivedDuffs: null });
 
 export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown> = {
   send_route_quote: ({ walletId, source, recipient, amountDuffs }: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number }, ctx: Ctx) =>
@@ -85,6 +85,7 @@ export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unkn
     { walletId, source, recipient, amountDuffs, step1Credits, spendGrant, grant, confirmUnrecorded }: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number; step1Credits: string; spendGrant: string; grant: string; confirmUnrecorded: boolean },
     ctx: Ctx,
   ): SendRouteView => {
+    refuseUnsynced(ctx.world, "payment");
     const routes = routesOf(ctx, walletId);
     if (routes.some(open)) throw refused("open");
     const q = quote(ctx, walletId, source, recipient, amountDuffs);
@@ -96,10 +97,10 @@ export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unkn
     let own: string;
     if (source === "platform") {
       own = step1(ctx, walletId, source, amountDuffs + ROUTE_STEP2_FEE).to!;
-      call("platform_move_to_core", { walletId, amount: { kind: "credits", credits: withdraw }, to: own, exitOf: null, grant, progressId: null }, ctx);
+      call("platform_move_to_core", { walletId, amount: { kind: "credits", credits: withdraw }, to: own, exitOf: null, grant, progressId: null, purpose: "payment" }, ctx);
     } else {
       own = HANDLERS.current_receive_address!({ walletId }, ctx).address;
-      call("unshield_to_core", { walletId, credits: withdraw, to: own, grant, confirmUnrecorded, progressId: null }, ctx);
+      call("unshield_to_core", { walletId, credits: withdraw, to: own, grant, confirmUnrecorded, progressId: null, purpose: "payment" }, ctx);
     }
     const view: SendRouteView = {
       id: `route-${routes.length + 1}`,

@@ -15,7 +15,7 @@ export const home = {
     /** A phone's syncing glyph beside a balance's name, said to screen readers. */
     syncingMark: "syncing",
   },
-  /** A wallet that only the file or keys it was added with bring back; the sentence under it is `settings.backups.keysOnly`. */
+  /** Home's notice on a phone or tablet of wallets that only the file or keys they were added with bring back: its title, on the row and over the sheet the row opens. The sentence under it is `settings.backups.keysOnly`. {wallet} is the wallet's name; {count} is how many wallets, when it is more than one. */
   keepFile: {
     title: "Keep the file or keys of {wallet}",
     titleMany: { one: "Keep the files or keys of {count} wallet", other: "Keep the files or keys of {count} wallets" },
@@ -266,6 +266,8 @@ export const home = {
   },
   /** The pending transfers sheet: a lock's transaction ID, copied. */
   unfinished: { copyTxid: "Copy transaction ID" },
+  /** Why Finish, Try again or Transfer can't be tapped: a watch-only wallet, also one a new PIN was set for without its recovery phrase. */
+  keysFirst: "Add this wallet's keys first.",
   /** The banner when the network has upgraded past this version (a security notice). */
   advisory: {
     label: "App update available",

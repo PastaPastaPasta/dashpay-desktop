@@ -21,10 +21,12 @@ const reads = vi.hoisted(() => ({
   platform: 40_000_000 as PoolReading,
   platformDust: "0",
   routes: [] as SendRouteView[],
+  keyless: false,
 }));
 vi.mock("../api/queries", async (original) => ({
   ...await original<typeof import("../api/queries")>(),
   useBackend: () => ({ now: () => new Date(1_800_000_000_000) }),
+  useKeyless: () => reads.keyless,
   useSendRoutes: () => ({ data: reads.routes }),
   useShieldedStatus: () => ({ data: reads.shielded }),
   usePendingPlatformFunds: () => ({ data: reads.funds }),
@@ -65,6 +67,7 @@ beforeEach(() => {
   reads.platform = 40_000_000;
   reads.platformDust = "0";
   reads.routes = [];
+  reads.keyless = false;
 });
 
 /** What a reader of `html` hears: its text, tags dropped (an amount's mark speaks its unit's name). */
@@ -150,6 +153,15 @@ describe("Home asks for attention only for what needs the user", () => {
     expect(html).toContain('data-testid="pending-checking-action"');
     expect(html).toContain("Check again");
     expectNoPoolSection(html);
+  });
+
+  it("without the wallet's keys the line stays, and its action says what is missing", () => {
+    reads.shielded!.pendingShields = [{ txid: "checking", duffs: 50_000_000, proved: true, consumptionUnknown: true }];
+    const action = () => /<button[^>]*data-testid="pending-checking-action"[^>]*>/.exec(home())![0];
+    expect(action()).not.toContain("disabled=");
+    reads.keyless = true;
+    expect(action()).toContain('disabled=""');
+    expect(spoken(home())).toContain("Add this wallet's keys first.");
   });
 
   it("an add to Platform that may already be applied: one line and Check again", () => {

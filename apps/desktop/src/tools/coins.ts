@@ -39,9 +39,10 @@ export const CoinText = {
 
 export const coinLabel = (u: Utxo) => (u.isChange ? CoinText.change : (u.label ?? ""));
 
-export function coinStatus(u: Utxo): string {
-  const why = notSelectable(u);
-  if (why !== null) return why;
+/** `why`: what the list that shows it can't take. */
+export function coinStatus(u: Utxo, why = notSelectable): string {
+  const reason = why(u);
+  if (reason !== null) return reason;
   if (u.receivedUnconfirmed) return t("components.coins.notLocked.short");
   return u.coinjoinRounds !== null ? t("components.coins.mixingRounds", { count: u.coinjoinRounds }) : u.isChange ? t("components.coins.change") : "";
 }
@@ -49,7 +50,7 @@ export function coinStatus(u: Utxo): string {
 /** A coin's amount as dash-qt copies it: in the display unit (U-04 D4), no separators. */
 export const plainAmount = (duffs: number, unit: Unit = "DASH") => format(unit, duffs, false, "never", false);
 
-const VALUE: Record<CoinSortColumn, (u: Utxo) => number | string> = {
+const VALUE: Record<Exclude<CoinSortColumn, "status">, (u: Utxo) => number | string> = {
   amount: (u) => u.amount,
   label: coinLabel,
   address: (u) => u.address,
@@ -57,7 +58,6 @@ const VALUE: Record<CoinSortColumn, (u: Utxo) => number | string> = {
   date: (u) => u.timestamp ?? Number.MAX_SAFE_INTEGER,
   confirmations: (u) => u.confirmations,
   party: (u) => u.label || u.address,
-  status: coinStatus,
 };
 
 export interface CoinSort {
@@ -68,8 +68,8 @@ export interface CoinSort {
 /** dash-qt's default: largest first. */
 export const DEFAULT_SORT: CoinSort = { column: "amount", ascending: false };
 
-export function sortCoins(coins: Utxo[], { column, ascending }: CoinSort): Utxo[] {
-  const v = VALUE[column];
+export function sortCoins(coins: Utxo[], { column, ascending }: CoinSort, why = notSelectable): Utxo[] {
+  const v = column === "status" ? (u: Utxo) => coinStatus(u, why) : VALUE[column];
   return coins.toSorted((a, b) => {
     const x = v(a);
     const y = v(b);

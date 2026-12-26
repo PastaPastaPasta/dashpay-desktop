@@ -24,11 +24,12 @@ import { useFormats } from "../ShieldedSheet";
 import { CLAIM_COPY, claimHasIdentity, claimRow } from "../../dashpay/claim";
 import { useNamesRead, usePlatformSource, useRegistrations, useShieldedReadiness, useStatusInputs, useUsernameQuoteRead } from "../../dashpay/queries";
 import { temporaryOutcome } from "../../dashpay/instantOffer";
-import { foundModel, holdsIdentity, isExistingNamePair, namedModel, pendingModel, screenModel, type ScreenActionKind } from "../../dashpay/registration";
+import { continuesUnsigned, foundModel, holdsIdentity, isExistingNamePair, namedModel, pendingModel, screenModel, type ScreenActionKind } from "../../dashpay/registration";
 import { COPY, isWaitingForSync, JOIN_COPY, joinModel, READINESS_FAILED, shieldedFunds, shortfallRoom, type CardActionKind, type Funds } from "../../dashpay/status";
 import { headerModel, PROFILE_COPY } from "../../dashpay/profile";
 import { profileAvatarKey } from "../../dashpay/profileQueries";
 import { findFriends, openEditProfile } from "../../dashpay/welcome";
+import { identitiesFor } from "../../dashpay/identities";
 import { wizardFor } from "../../dashpay/wizard";
 import { known } from "../../format/homeBalance";
 import { useDashElsewhere } from "../../payments/coreGap";
@@ -182,6 +183,9 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   const invitation = useUi((s) => s.invitation);
   const b = useBackend();
   const wiz = useModel(wizardFor(b, walletId));
+  const finder = useModel(identitiesFor(b, walletId));
+  // The model is Settings' too: only a search started here is said here.
+  const [searched, setSearched] = useState(false);
   // A row's Finish transfers and Continue have no review of their own: their PIN steps say what
   // they finish or continue, and the most the PIN approves.
   const exact = useFormats(network, "exact");
@@ -244,11 +248,14 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   // which still blocks a start (D22).
   const rows = useRegistrations(walletId);
   const stopped = rows.data?.findLast((r) => r.phase === "failed" && r.fundsCommitted && r.failure?.retryable === false);
+  // One whose payment another device used first, its identity not found here: the engine refuses
+  // every start until it is, so Dash asked for would buy nothing.
+  const lost = !invitation && joining ? rows.data?.findLast((r) => r.failure?.code === "registration.registered_elsewhere") : undefined;
   // DP5-03 D5: the invitation's own claim first, whatever its status says.
   const claim = invitation ? claimRow(rows.data, invitation.linkId) : undefined;
   const extra = rows.data?.findLast((r) => isExistingNamePair(r) && r.phase !== "done" && (!r.failure || r.failure.retryable));
   const draft =
-    wiz.draft ?? claim?.draft ?? (status?.kind === "registering" ? status.draft : extra?.draft ?? (status?.kind === "noIdentity" ? stopped?.draft : undefined) ?? null);
+    wiz.draft ?? claim?.draft ?? (status?.kind === "registering" ? status.draft : extra?.draft ?? (status?.kind === "noIdentity" ? stopped?.draft : undefined) ?? lost?.draft ?? null);
   const row = draft === null ? undefined : rows.data?.find((r) => r.draft === draft);
   // What became of the row's temporary name, from a names read since it reached its contest.
   const namesRead = useNamesRead(walletId, row);
@@ -335,6 +342,9 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
         // A new join's vote: Home's voting card, not the Join page's pitch (issue 1701).
         return navigate("home");
       }
+      case "findIdentity":
+        setSearched(true);
+        return void finder.discover();
       case "profile":
         leave();
         return navigate("profile");
@@ -363,7 +373,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
     return (
       <Page route="joinDashPay" title={pageTitle}>
         {wiz.step === "confirm" && wiz.mode.kind === "invitation" ? (
-          <ClaimConfirmStep wiz={wiz} walletId={walletId} inputs={inputs} network={network.kind} />
+          <ClaimConfirmStep wiz={wiz} walletId={walletId} inputs={inputs} network={network} />
         ) : (
           <WizardSteps wiz={wiz} walletId={walletId} inputs={inputs} network={network} onCore={continueFromCore} />
         )}
@@ -418,7 +428,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
     });
     return (
       <Page route="joinDashPay" title={pageTitle}>
-        <RegistrationScreen wiz={wiz} model={screen} phase={row.phase} waiting={row.waiting} claim={row.invitation !== null} fromPlatform={row.fromPlatform} onAction={onScreenAction} inputs={inputs} share={share} />
+        <RegistrationScreen wiz={wiz} model={screen} phase={row.phase} waiting={row.waiting} claim={row.invitation !== null} fromPlatform={row.fromPlatform} unsigned={continuesUnsigned(row)} onAction={onScreenAction} inputs={inputs} share={share} search={screen.actions.some((a) => a.kind === "findIdentity") ? { running: finder.running, result: searched ? finder.result : null, grants: finder.grants } : null} />
       </Page>
     );
   }
@@ -461,7 +471,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
               >
                 <SlotLabel label={receives ? receiveDash : JOIN_COPY.create} other={receives ? JOIN_COPY.create : receiveDash} />
               </DashButton>
-              {model.waiting && inputs.status && (
+              {waitingForSync && (
                 <button
                   type="button"
                   className="dashpay-card-note"

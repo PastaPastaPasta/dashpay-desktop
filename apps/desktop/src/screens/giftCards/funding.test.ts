@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CoinJoinStatus, PurchaseIntent, PurchaseMove, ShieldedMoveOutcome, ShieldedSpendQuote, ShieldedStatus, TxEstimate, Utxo } from "../../api/generated/types";
-import type { Backend } from "../../api/backend";
+import type { CoinJoinStatus, PaymentSyncName, PurchaseIntent, PurchaseMove, ShieldedMoveOutcome, ShieldedSpendQuote, ShieldedStatus, SyncStatus, TxEstimate, Utxo } from "../../api/generated/types";
+import { isAppError, type Backend } from "../../api/backend";
 import { SHIELDED_CODES } from "../../api/pending";
 import { appError, WALLET_A } from "../../onboarding/testWorld";
 import { resetShielded } from "../../shielded/flow";
-import { PayFundingRefused } from "../pay/model";
+import { forgetScanned } from "../../api/walletScanned";
+import { askAgainMs, estimateRefusal, PayFundingRefused, PayFundingUnread } from "../pay/model";
 import type { DraftSpec } from "../pay/useDraft";
-import { coinsPay, comingCovers, coveredWith, estimateFunded, estimateWithShielded, FEE_ROOM, feeBeyondRoom, fundedEstimate, fundingWords, paymentShortfall, resetFunding, runFunding, shieldedAdds, sizeMove, SMALL_CHANGE } from "./funding";
+import { coinsPay, comingCovers, coveredWith, estimateFunded, estimateWithShielded, FEE_ROOM, feeBeyondRoom, fundedEstimate, fundingWords, paymentShortfall, forgetFunding, resetFunding, runFunding, shieldedAdds, sizeMove, SMALL_CHANGE } from "./funding";
 
 const short = (needed: number, available: number) => ({ needed: BigInt(needed), available: BigInt(available), quoted: true });
 
@@ -49,6 +50,8 @@ function api(over: Partial<Parameters<typeof runFunding>[0]> = {}) {
     coinjoinStatus: vi.fn(async () => mixing(0)),
     utxos: vi.fn(async () => coins(1)),
     spendUnconfirmedChange: vi.fn(async () => true),
+    syncStatus: vi.fn(async () => ({ running: true, caughtUp: true, tipHeight: 2_000_000 }) as SyncStatus),
+    walletScanHeight: vi.fn(async (): Promise<number | null> => 2_000_000),
     ...over,
   };
 }
@@ -56,8 +59,11 @@ function api(over: Partial<Parameters<typeof runFunding>[0]> = {}) {
 afterEach(() => {
   resetShielded();
   resetFunding();
+  forgetScanned();
   vi.useRealTimers();
 });
+
+const UNCHECKED = "The wallet couldn't check whether DASH already moved for this card, so nothing was moved or paid now. Try again.";
 
 describe("a payment's shortfall", () => {
   it("reads the amount against what the Dash wallet has, with the fee when the refusal names it", () => {
@@ -232,20 +238,58 @@ describe("a Dash wallet of many coins", () => {
     expect((await estimateFunded(api({ shieldedMoveQuote: whole, utxos: twenty }), WALLET_A, five, held))?.fundedBy?.arrives).toBe(5 * INVOICE - 5_000_000 + FEE_ROOM + feeBeyondRoom(21, 5));
   });
 
-  it("reads no coins where the refusal names the fee, or the Dash wallet's are left alone", async () => {
-    for (const refusal of [feeShort(5_000_000), noCoins]) {
+  it("reads no coins where the Dash wallet's are left alone", async () => {
+    for (const refusal of [feeShort(SMALL_CHANGE), noCoins]) {
       const a = api({ utxos: vi.fn().mockRejectedValue(new Error("offline")) });
       expect(await estimateFunded(a, WALLET_A, spec(), refusal)).not.toBeNull();
       expect(a.utxos).not.toHaveBeenCalled();
     }
   });
 
+  it("counts its coins against the most one payment spends where the refusal names the fee too", async () => {
+    const of = (n: number) => estimateFunded(api({ utxos: vi.fn(async () => coins(n, n * 20_000)) }), WALLET_A, spec(), feeShort(5_000_000));
+    expect(await of(499)).not.toBeNull();
+    expect(await of(500)).toBeNull();
+    expect(await estimateFunded(api({ utxos: vi.fn().mockRejectedValue(new Error("offline")) }), WALLET_A, spec(), feeShort(5_000_000))).toBeNull();
+  });
+
+  it("leaves coins that bring less than they cost out of that limit, as the payment does", async () => {
+    // 300 coins of 0.2 DASH in all, whose fee is 0.045, and `dust` more that hold `duffs`.
+    const of = (worth: number, dust: number, duffs: number, named = true) => {
+      const available = 20_000_000 + duffs;
+      const refusal = named ? appError("send.amount_with_fee_exceeds_balance", { kind: "fee", fee: 4_500_000, available }) : appError("send.amount_exceeds_balance", { kind: "duffs", needed: null, available });
+      return estimateFunded(api({ utxos: vi.fn(async () => [...coins(worth, 20_000_000), ...coins(dust, duffs)] as Utxo[]) }), WALLET_A, spec({ amount: 40_000_000 }), refusal);
+    };
+    expect(await of(300, 210, 105_000)).not.toBeNull();
+    expect(await of(300, 210, 105_000, false)).not.toBeNull();
+    expect(await of(500, 10, 5_000)).toBeNull();
+    // What they hold doesn't pay either: the move brings that too.
+    expect((await of(300, 250, 3_500_000))!.fundedBy!.arrives).toBe((await of(300, 210, 105_000))!.fundedBy!.arrives);
+  });
+
+  it("counts none of what they hold as Dash still on its way once an earlier move landed", async () => {
+    const [useful, dust] = [coins(300, 20_000_000), coins(250, 2_500_000)];
+    const refusal = (available: number) => appError("send.amount_exceeds_balance", { kind: "duffs", needed: null, available });
+    const second = (landed: Utxo[], available: number) => estimateFunded(api({ utxos: vi.fn(async () => [...useful, ...dust, ...landed] as Utxo[]) }), WALLET_A, spec({ amount: 60_000_000 }), refusal(available));
+    const landed = coins(1, 10_000_000) as Utxo[];
+    const alone = (await second(landed, 32_500_000))!.fundedBy!.arrives;
+    // The same wallet after a payment that moved those 10,000,000 duffs and was never made.
+    const plan = { credits: "10000000000", arrives: 10_000_000, cost: 1, grant: { maxDuffs: 0, maxCredits: "1" } };
+    await runFunding(api(), WALLET_A, () => Promise.reject(refusal(22_500_000)), spec({ amount: 60_000_000 }), plan, "g", 0, String, async () => undefined).catch(() => undefined);
+    expect((await second(landed, 32_500_000))!.fundedBy!.arrives).toBe(alone);
+  });
+
+  it("counts the fee the refusal names once", async () => {
+    const of = (n: number) => estimateFunded(api({ utxos: vi.fn(async () => coins(n)) }), WALLET_A, spec(), feeShort(5_000_000));
+    expect((await of(50))?.fundedBy?.arrives).toBe((await of(1))?.fundedBy?.arrives);
+  });
+
   it("is not funded where the payment would spend more coins than one can: nothing moves for it", async () => {
-    const of = (n: number) => estimateFunded(api({ utxos: vi.fn(async () => coins(n)) }), WALLET_A, spec(), held);
+    const of = (n: number) => estimateFunded(api({ utxos: vi.fn(async () => coins(n, n * 20_000)) }), WALLET_A, spec(), held);
     expect(await of(499)).not.toBeNull();
     expect(await of(500)).toBeNull();
     // Coins the engine would not pick are none of them: someone else's, or with the setting off its own, not final yet.
-    const [one, ...rest] = coins(500);
+    const [one, ...rest] = coins(500, 10_000_000);
     const final = { ...one, confirmations: 1 };
     const received = rest.map((c) => ({ ...c, receivedUnconfirmed: true }));
     expect(await estimateFunded(api({ utxos: vi.fn(async () => [final, ...received]) }), WALLET_A, spec(), held)).not.toBeNull();
@@ -276,6 +320,12 @@ describe("a swap's deposit", () => {
     expect(await of({ shieldedStatus: vi.fn(async () => status({ spendsAvailable: false })) })).toBe(0);
     expect(await of({ shieldedStatus: vi.fn(async () => null) })).toBe(0);
     expect(await of({ shieldedMoveQuote: vi.fn().mockRejectedValue(new Error("offline")) })).toBe(0);
+    // Coins that bring less than they cost are left out of the limit, and what they hold out of the amount.
+    const dusty = [...coins(300, 5_000_000), ...coins(250, 250_000)] as Utxo[];
+    expect(await of({ utxos: vi.fn(async () => dusty) })).toBe(100_000_000 - 190 - 1 - FEE_ROOM - feeBeyondRoom(301) - 250_000);
+    // More coins than one payment spends: the two never pay together, and Shielded alone still does.
+    expect(await of({ utxos: vi.fn(async () => coins(500, 10_000_000)) })).toBe(0);
+    expect(await shieldedAdds({ ...api({ utxos: vi.fn(async () => coins(500, 10_000_000)) }), shieldedMost: most("100000000000") }, WALLET_A, true)).toBeGreaterThan(0);
   });
 
   it("of Max is an amount the wallet can then fund", async () => {
@@ -288,6 +338,21 @@ describe("a swap's deposit", () => {
     const adds = await shieldedAdds({ ...a, shieldedMost: vi.fn(async () => ({ whole: "100000000000" }) as never) }, WALLET_A);
     expect(await estimateFunded(a, WALLET_A, spec({ amount: 5_000_000 + adds }), held)).not.toBeNull();
     expect(await estimateFunded(a, WALLET_A, spec({ amount: 5_000_002 + adds }), held)).toBeNull();
+  });
+
+  it("of Max is what the wallet can fund past coins that bring less than they cost, and no more", async () => {
+    const shieldedMoveQuote = vi.fn(async (_w: string, _to: string, credits: string) => {
+      if (BigInt(credits) > 100_000_000_000n) throw appError(SHIELDED_CODES.insufficientFunds);
+      return quoteOf(credits, 190);
+    });
+    for (const dust of [0, 250]) {
+      const available = 20_000_000 + dust * 1_000;
+      const a = api({ shieldedMoveQuote, utxos: vi.fn(async () => [...coins(300, 20_000_000), ...coins(dust, dust * 1_000)] as Utxo[]) });
+      const adds = await shieldedAdds({ ...a, shieldedMost: vi.fn(async () => ({ whole: "100000000000" }) as never) }, WALLET_A);
+      const refusal = appError("send.amount_exceeds_balance", { kind: "duffs", needed: null, available });
+      expect(await estimateFunded(a, WALLET_A, spec({ amount: available + adds }), refusal), `${dust} left out`).not.toBeNull();
+      expect(await estimateFunded(a, WALLET_A, spec({ amount: available + adds + 2 }), refusal), `${dust} left out`).toBeNull();
+    }
   });
 
   it("of Max is fundable whatever parts of a duff the notes hold", async () => {
@@ -316,6 +381,81 @@ describe("a swap's deposit", () => {
   });
 });
 
+describe("a wallet whose first scan is not done", () => {
+  const behind = { walletScanHeight: vi.fn(async (): Promise<number | null> => 1_998_000) };
+  const syncing = "The wallet is still syncing. Try again once it has finished.";
+  const plan = { credits: "12545868000", arrives: 12_545_678, cost: 275_191, grant: { maxDuffs: 0, maxCredits: "12820868500" } };
+  const pays = async () => Promise.reject(noCoins);
+
+  it("has no payment funded from Shielded, and says it is syncing", async () => {
+    await expect(estimateFunded(api(behind), WALLET_A, spec(), noCoins)).rejects.toMatchObject({ text: syncing });
+    for (const over of [
+      { syncStatus: vi.fn(async () => ({ running: true, caughtUp: false, tipHeight: 2_000_000 }) as SyncStatus) },
+      { syncStatus: vi.fn().mockRejectedValue(new Error("offline")) },
+      { walletScanHeight: vi.fn(async () => null) },
+    ])
+      await expect(estimateFunded(api(over), WALLET_A, spec(), noCoins)).rejects.toMatchObject({ text: syncing });
+    expect(await shieldedAdds({ ...api(behind), shieldedMost: vi.fn(async () => ({ whole: "100000000000" }) as never) }, WALLET_A)).toBe(0);
+  });
+
+  it("is only short where Shielded can't pay either", async () => {
+    expect(await estimateFunded(api({ ...behind, shieldedStatus: vi.fn(async () => status({ balance: "0" })) }), WALLET_A, spec(), noCoins)).toBeNull();
+  });
+
+  it("moves nothing at Send", async () => {
+    const a = api(behind);
+    await expect(runFunding(a, WALLET_A, pays, spec(), plan, "g", Date.now() + 60_000, String, async () => undefined)).rejects.toMatchObject({ text: syncing, moved: false });
+    expect(a.shieldedMove).not.toHaveBeenCalled();
+  });
+
+  it("still counts on Dash an earlier payment moved, which moves nothing", async () => {
+    await runFunding(api(), WALLET_A, pays, spec(), plan, "g", 0, String, async () => undefined).catch(() => undefined);
+    expect((await estimateFunded(api(behind), WALLET_A, spec(), noCoins))?.fundedBy?.credits).toBeNull();
+  });
+
+  it("has its scan read before the payment is asked for the last time: nothing comes between that and the move", async () => {
+    const order: string[] = [];
+    const a = api({
+      walletScanHeight: vi.fn(async () => (order.push("scan"), 2_000_000)),
+      shieldedMove: vi.fn(async () => (order.push("move"), moved("done"))),
+    });
+    await runFunding(a, WALLET_A, async () => (order.push("ask"), Promise.reject(noCoins)), spec(), plan, "g", 0, String, async () => undefined).catch(() => undefined);
+    expect(order.slice(0, 3)).toEqual(["scan", "ask", "move"]);
+  });
+
+  it("is funded once the scan is done, also while a new block is looked through", async () => {
+    expect(await estimateFunded(api(), WALLET_A, spec(), noCoins)).not.toBeNull();
+    const block = { syncStatus: vi.fn(async () => ({ running: true, caughtUp: false, tipHeight: 2_000_001 }) as SyncStatus) };
+    expect(await estimateFunded(api(block), WALLET_A, spec(), noCoins)).not.toBeNull();
+  });
+});
+
+describe("a removed wallet", () => {
+  const plan = { credits: "12545868000", arrives: 12_545_678, cost: 275_191, grant: { maxDuffs: 0, maxCredits: "12820868500" } };
+  const lacking = { needed: BigInt(INVOICE), available: 0n, quoted: true };
+  const fund = (a: ReturnType<typeof api>, walletId = WALLET_A, purchase?: PurchaseIntent) =>
+    runFunding(a, walletId, () => Promise.reject(noCoins), spec(), plan, "g", 0, String, async () => undefined, "moved", purchase).catch(() => undefined);
+
+  it("takes what was on its way with it, and no other wallet's", async () => {
+    await fund(api());
+    await fund(api(), "other");
+    expect([comingCovers(WALLET_A, lacking), comingCovers("other", lacking)]).toEqual([true, true]);
+    forgetFunding(WALLET_A);
+    expect([comingCovers(WALLET_A, lacking), comingCovers("other", lacking)]).toEqual([false, true]);
+  });
+
+  it("keeps nothing of a move that answers after it went", async () => {
+    let answer!: (o: ShieldedMoveOutcome) => void;
+    const a = api({ shieldedMove: vi.fn(() => new Promise<ShieldedMoveOutcome>((r) => (answer = r))) });
+    const running = fund(a);
+    await vi.waitFor(() => expect(a.shieldedMove).toHaveBeenCalled());
+    forgetFunding(WALLET_A);
+    answer(moved("done"));
+    await running;
+    expect(comingCovers(WALLET_A, lacking)).toBe(false);
+  });
+});
+
 describe("funding a payment", () => {
   const plan = { credits: "12545868000", arrives: 12_545_678, cost: 275_191, grant: { maxDuffs: 0, maxCredits: "12820868500" } };
   const went = { estimate: paid, cost: 275_191 };
@@ -327,7 +467,7 @@ describe("funding a payment", () => {
     const estimate = vi.fn<(s: DraftSpec) => Promise<TxEstimate>>().mockRejectedValueOnce(noCoins).mockRejectedValueOnce(noCoins).mockRejectedValueOnce(feeShort(100)).mockResolvedValue(paid);
     const waits: number[] = [];
     await expect(runFunding(a, WALLET_A, estimate, spec(), plan, "move-grant", Date.now() + 600_000, said, async (ms) => void waits.push(ms))).resolves.toEqual(went);
-    expect(a.shieldedMove).toHaveBeenCalledExactlyOnceWith(WALLET_A, "core", "12545868000", "move-grant", false, undefined, undefined);
+    expect(a.shieldedMove).toHaveBeenCalledExactlyOnceWith(WALLET_A, "core", "12545868000", "move-grant", false, undefined, undefined, "payment");
     // Asked once before the move, then until it can pay.
     expect(estimate).toHaveBeenCalledTimes(4);
     expect(waits).toEqual([2_000, 2_000]);
@@ -364,8 +504,58 @@ describe("funding a payment", () => {
   it("gives up when the quote closes first, saying nothing was paid and where the Dash is", async () => {
     const estimate = vi.fn().mockRejectedValue(noCoins);
     const late = runFunding(api(), WALLET_A, estimate, spec(), plan, "g", Date.now() + 1_000, said, noWait);
-    await expect(late).rejects.toMatchObject({ text: "The payment could not be sent in time. Nothing was paid. The DASH for this card is in your Dash wallet now, or on its way there. Pay again to buy the card." });
+    await expect(late).rejects.toMatchObject({ text: "The payment could not be sent in time. Nothing was paid from this wallet. The DASH for this card is in your Dash wallet now, or on its way there. Pay again to buy the card." });
     expect(estimate).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops waiting once the sync is off, whether it moved the Dash or an earlier payment did", async () => {
+    const after = "Nothing was paid. The Dash for this payment is in your Dash wallet or on its way there. It shows once the sync runs. Then pay again from your Dash wallet. To start the sync again, restart the app.";
+    const paymentSync = vi.fn<() => Promise<PaymentSyncName>>().mockResolvedValueOnce("ready").mockResolvedValue("stopped");
+    const a = api({ paymentSync });
+    const estimate = vi.fn().mockRejectedValue(noCoins);
+    await expect(runFunding(a, WALLET_A, estimate, spec(), plan, "g", Date.now() + 600_000, said, noWait, "Nothing was swapped.")).rejects.toMatchObject({ text: after, moved: true });
+    expect(a.shieldedMove).toHaveBeenCalledOnce();
+    expect(paymentSync).toHaveBeenCalledTimes(2);
+    // The next payment counts on that Dash and moves nothing.
+    await expect(runFunding(a, WALLET_A, estimate, spec(), { ...plan, credits: null }, null, Date.now() + 600_000, said, noWait, "Nothing was swapped.")).rejects.toMatchObject({ text: after, moved: true });
+    expect(a.shieldedMove).toHaveBeenCalledOnce();
+  });
+
+  it("says that the Dash may be on its way where the move's outcome is not known, also for the payment after it", async () => {
+    const may = "Nothing was paid. The Dash for this payment may be on its way to your Dash wallet. If it is, it shows once the sync runs. Look there before you pay again. If it is there, pay from your Dash wallet. To start the sync again, restart the app.";
+    const paymentSync = vi.fn<() => Promise<PaymentSyncName>>().mockResolvedValue("stopped");
+    const estimate = vi.fn().mockRejectedValue(noCoins);
+    for (const shieldedMove of [vi.fn(async () => moved("pending")), vi.fn().mockRejectedValue(appError("platform.broadcast_unknown"))]) {
+      resetFunding();
+      const a = api({ paymentSync, shieldedMove });
+      await expect(runFunding(a, WALLET_A, estimate, spec(), plan, "g", Date.now() + 600_000, said, noWait, "Nothing was swapped.")).rejects.toMatchObject({ text: may, moved: true });
+      await expect(runFunding(a, WALLET_A, estimate, spec(), { ...plan, credits: null }, null, Date.now() + 600_000, said, noWait, "Nothing was swapped.")).rejects.toMatchObject({ text: may, moved: true });
+    }
+  });
+
+  it("says how much went where a move stopped part way, with the sync off too", async () => {
+    const a = api({ paymentSync: vi.fn(async () => "stopped" as const), shieldedMove: vi.fn(async () => moved("stopped", "5000000000")) });
+    const cut = runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), plan, "g", Date.now() + 600_000, () => "0.05 moved. 0.1 is still in Shielded.", noWait);
+    await expect(cut).rejects.toMatchObject({ text: "0.05 moved. 0.1 is still in Shielded. To start the sync again, restart the app.", moved: true });
+  });
+
+  it("moves nothing where the Dash wallet turns out to hold less than the review saw, and the next review moves enough", async () => {
+    const a = api();
+    // Reviewed during a rescan: 0.09 of it had been spent already.
+    const reviewed = (await estimateFunded(a, WALLET_A, spec(), feeShort(9_000_000)))!.fundedBy!;
+    await expect(runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), reviewed, "g", Date.now(), said, noWait)).rejects.toMatchObject({ text: "The payment changed. Review it again.", moved: false });
+    expect(a.shieldedMove).not.toHaveBeenCalled();
+    const again = (await estimateFunded(a, WALLET_A, spec(), noCoins))!.fundedBy!;
+    const estimate = vi.fn<(s: DraftSpec) => Promise<TxEstimate>>().mockRejectedValueOnce(noCoins).mockResolvedValue(paid);
+    await expect(runFunding(a, WALLET_A, estimate, spec(), again, "g", Date.now() + 600_000, said, noWait)).resolves.toMatchObject({ estimate: paid });
+    expect(a.shieldedMove).toHaveBeenCalledOnce();
+  });
+
+  it("waits on while the sync starts, checks its blocks, or can't be asked", async () => {
+    const paymentSync = vi.fn<() => Promise<PaymentSyncName>>().mockResolvedValueOnce("starting").mockResolvedValueOnce("checking").mockRejectedValue(appError("internal"));
+    const estimate = vi.fn<(s: DraftSpec) => Promise<TxEstimate>>().mockRejectedValueOnce(noCoins).mockRejectedValueOnce(noCoins).mockRejectedValueOnce(noCoins).mockRejectedValueOnce(noCoins).mockResolvedValue(paid);
+    await expect(runFunding(api({ paymentSync }), WALLET_A, estimate, spec(), plan, "g", Date.now() + 600_000, said, noWait)).resolves.toEqual(went);
+    expect(paymentSync).toHaveBeenCalledTimes(3);
   });
 
   it("says where the Dash is in the payment's own words", async () => {
@@ -376,7 +566,7 @@ describe("funding a payment", () => {
   it("stops at a refusal that is no shortfall once the Dash moved, saying it and where the Dash is", async () => {
     const estimate = vi.fn().mockRejectedValueOnce(noCoins).mockRejectedValue(appError("send.cancelled"));
     const stopped = runFunding(api(), WALLET_A, estimate, spec(), plan, "g", Date.now() + 600_000, said, noWait);
-    await expect(stopped).rejects.toMatchObject({ text: expect.stringMatching(/^refused: send\.cancelled Nothing was paid\./) });
+    await expect(stopped).rejects.toMatchObject({ text: expect.stringMatching(/^refused: send\.cancelled Nothing was paid from this wallet\./) });
     expect(estimate).toHaveBeenCalledTimes(2);
   });
 
@@ -388,7 +578,7 @@ describe("funding a payment", () => {
     for (const code of ["invalid_argument", "uri.payment_request_changed", "uri.payment_request_expired"] as const) {
       await expect(refusedAs(code, true)).rejects.toMatchObject({ text: "Check the order before you pay again.", moved: true });
       resetFunding();
-      await expect(refusedAs(code, false)).rejects.toMatchObject({ text: expect.stringContaining("Nothing was paid."), moved: true });
+      await expect(refusedAs(code, false)).rejects.toMatchObject({ text: expect.stringContaining("Nothing was paid from this wallet."), moved: true });
       resetFunding();
     }
   });
@@ -407,7 +597,7 @@ describe("funding a payment", () => {
     const shieldedMoveQuote = vi.fn(async (_w: string, _to: string, credits: string) => quoteOf(credits));
     const a = api({ shieldedMove: vi.fn(async () => moved("stopped", "9000000000")), shieldedMoveQuote });
     const stopped = runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), plan, "g", Date.now() + 600_000, said, noWait);
-    await expect(stopped).rejects.toMatchObject({ text: expect.stringMatching(/Nothing was paid\. The DASH for this card is in your Dash wallet now, or on its way there/) });
+    await expect(stopped).rejects.toMatchObject({ text: expect.stringMatching(/Nothing was paid from this wallet\. The DASH for this card is in your Dash wallet now, or on its way there/) });
     // 0.09 DASH is coming: the next payment takes the rest from Shielded, not all of it again.
     const next = await estimateFunded(a, WALLET_A, spec(), noCoins);
     expect(shieldedMoveQuote.mock.calls.map((c) => c[2])).toEqual([String((INVOICE + FEE_ROOM - 9_000_000) * 1000)]);
@@ -417,7 +607,7 @@ describe("funding a payment", () => {
   it("counts a move handed off with no answer as on its way: the next payment moves nothing again", async () => {
     const a = api({ shieldedMove: vi.fn().mockRejectedValue(appError("platform.broadcast_unknown")) });
     const unknown = runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), plan, "g", Date.now() + 600_000, said, noWait);
-    await expect(unknown).rejects.toMatchObject({ text: expect.stringMatching(/^refused: platform\.broadcast_unknown Nothing was paid\./) });
+    await expect(unknown).rejects.toMatchObject({ text: expect.stringMatching(/^refused: platform\.broadcast_unknown Nothing was paid from this wallet\./) });
     expect((await estimateFunded(a, WALLET_A, spec(), noCoins))?.fundedBy?.credits).toBeNull();
   });
 
@@ -503,6 +693,65 @@ describe("a payment whose app closed while its Dash moved", () => {
     resetFunding();
     return e;
   };
+
+  describe("with the sync off", () => {
+    const off = (state: PaymentSyncName) => vi.fn(async () => state);
+    const RESTART = "To start the sync again, restart the app.";
+    const MAY = `Nothing was paid from this wallet. The Dash for this card may be on its way to your Dash wallet. If it is, it shows once the sync runs. Look there before you pay for the card. ${RESTART}`;
+
+    it("ends the wait for the move made before the restart, and says where that Dash may be", async () => {
+      const { a } = await closedOnItsMove();
+      const again = (await review(a, noCoins, ORDER))!.fundedBy!;
+      const b = { ...a, paymentSync: off("stopped") };
+      await expect(runFunding(b, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), again, null, soon(), said, noWait, undefined, ORDER)).rejects.toMatchObject({ text: MAY, moved: true });
+      expect(a.shieldedMove).toHaveBeenCalledOnce();
+    });
+
+    it("moves nothing and gives up nothing of the order's earlier moves", async () => {
+      for (const [state, said1] of [["starting", "The wallet is still starting."], ["checking", "The wallet is checking its stored blocks."], ["stopped", "Syncing has stopped, so this payment can't be sent. Nothing was paid."]] as const) {
+        const { a } = engine();
+        const b = { ...a, paymentSync: off(state) };
+        await expect(runFunding(b, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), plan, "g", soon(), said, noWait, undefined, ORDER)).rejects.toMatchObject({ text: expect.stringContaining(said1), moved: false });
+        expect([a.stopPurchaseMoves, a.shieldedMove].map((f) => vi.mocked(f).mock.calls.length)).toEqual([0, 0]);
+      }
+    });
+
+    it("moves nothing and gives up nothing where the sync can't be asked", async () => {
+      const { a } = engine();
+      const b = { ...a, paymentSync: vi.fn().mockRejectedValue(appError("internal")) };
+      const refused = { text: "Can't check right now whether the wallet is syncing. Nothing was paid. Try again in a moment.", moved: false };
+      await expect(runFunding(b, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), plan, "g", soon(), said, noWait, undefined, ORDER)).rejects.toMatchObject(refused);
+      expect([a.stopPurchaseMoves, a.shieldedMove].map((f) => vi.mocked(f).mock.calls.length)).toEqual([0, 0]);
+    });
+
+    it("keeps an outcome it did not learn unknown for the next payment, and one it did not see made", async () => {
+      const paymentSync = vi.fn<() => Promise<PaymentSyncName>>().mockResolvedValue("stopped").mockResolvedValueOnce("ready");
+      const noAnswer = engine();
+      vi.mocked(noAnswer.a.shieldedMove).mockImplementationOnce((async () => {
+        noAnswer.kept.push({ ...ORDER, brings: MOVED, arriving: true });
+        return moved("pending");
+      }) as never);
+      for (const p of [plan, { ...plan, credits: null }])
+        await expect(runFunding({ ...noAnswer.a, paymentSync }, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), p, "g", soon(), said, noWait, undefined, ORDER)).rejects.toMatchObject({ text: MAY });
+
+      resetFunding();
+      const two = engine();
+      const again = vi.fn<() => Promise<PaymentSyncName>>().mockResolvedValue("stopped").mockResolvedValueOnce("ready");
+      const pay = (p: object) => runFunding({ ...two.a, paymentSync: again }, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), p as never, "g", soon(), said, noWait, undefined, ORDER);
+      await expect(pay(plan)).rejects.toMatchObject({ text: expect.stringContaining("is in your Dash wallet or on its way there") });
+      two.kept.push({ ...ORDER, brings: 1_000, arriving: true });
+      await expect(pay({ ...plan, credits: null })).rejects.toMatchObject({ text: MAY });
+    });
+
+    it("says of a move this session saw go that its Dash is there or on its way", async () => {
+      const { a } = engine();
+      const paymentSync = vi.fn<() => Promise<PaymentSyncName>>().mockResolvedValueOnce("ready").mockResolvedValue("stopped");
+      const known = `Nothing was paid from this wallet. The Dash for this card is in your Dash wallet or on its way there. It shows once the sync runs. Pay for the card only once it is there. ${RESTART}`;
+      for (const p of [plan, { ...plan, credits: null }])
+        await expect(runFunding({ ...a, paymentSync }, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), p, "g", soon(), said, noWait, undefined, ORDER)).rejects.toMatchObject({ text: known, moved: true });
+      expect(a.shieldedMove).toHaveBeenCalledOnce();
+    });
+  });
 
   it("goes on with the move it made: nothing leaves Shielded again, at the review or at Send", async () => {
     const { a } = await closedOnItsMove();
@@ -641,14 +890,94 @@ describe("a payment whose app closed while its Dash moved", () => {
   it("moves nothing while the engine's moves can't be read", async () => {
     const a = api({ purchaseMoves: vi.fn().mockRejectedValue(new Error("offline")) });
     expect(await review(a, noCoins, ORDER)).toBeNull();
-    await expect(runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), plan, "g", soon(), said, noWait, undefined, ORDER)).rejects.toThrow("offline");
+    const failed = runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), plan, "g", soon(), said, noWait, undefined, ORDER);
+    await expect(failed).rejects.toBeInstanceOf(PayFundingRefused);
+    await expect(failed).rejects.toMatchObject({ text: UNCHECKED, moved: false, behind: undefined });
     expect(a.shieldedMove).not.toHaveBeenCalled();
+  });
+
+  it("says that nothing was moved or paid where the earlier moves can't be read or given up, whichever call fails", async () => {
+    const storage = appError("storage");
+    const pay = (a: ReturnType<typeof api>) => runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), { ...plan, made: 0 }, "g", soon(), said, noWait, undefined, ORDER);
+    const second = api();
+    vi.mocked(second.purchaseMoves).mockResolvedValueOnce([]).mockRejectedValueOnce(storage);
+    const third = api();
+    vi.mocked(third.purchaseMoves).mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockRejectedValueOnce(storage);
+    for (const a of [api({ purchaseMoves: vi.fn().mockRejectedValue(storage) }), second, api({ stopPurchaseMoves: vi.fn().mockRejectedValue(storage) }), third]) {
+      await expect(pay(a)).rejects.toMatchObject({ text: UNCHECKED, moved: false, behind: "storage" });
+      expect(a.shieldedMove).not.toHaveBeenCalled();
+    }
+    // A wallet that locked or closed meanwhile says so itself.
+    for (const code of ["vault.locked", "platform.signer_unavailable", "network_not_open", "shielded.store_closed"] as const) {
+      const own = appError(code);
+      for (const failing of ["purchaseMoves", "stopPurchaseMoves"] as const) await expect(pay(api({ [failing]: vi.fn().mockRejectedValue(own) }))).rejects.toBe(own);
+    }
   });
 
   it("still pays from a Dash wallet that can while the engine's moves can't be read", async () => {
     const a = api({ purchaseMoves: vi.fn().mockRejectedValue(new Error("offline")) });
     await expect(estimateWithShielded(a, WALLET_A, vi.fn().mockResolvedValue(paid), spec(), ORDER)).resolves.toEqual(paid);
-    await expect(estimateWithShielded(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), ORDER)).rejects.toBe(noCoins);
+  });
+
+  it("says that the moves can't be read, not that the Dash wallet falls short, where some may be on their way", async () => {
+    const storage = appError("storage");
+    const short = vi.fn().mockRejectedValue(noCoins);
+    const unread = (over = {}) => api({ purchaseMoves: vi.fn().mockRejectedValue(storage), ...over });
+    const a = unread();
+    const said = estimateWithShielded(a, WALLET_A, short, spec(), ORDER);
+    await expect(said).rejects.toBeInstanceOf(PayFundingUnread);
+    await expect(said).rejects.toMatchObject({ text: UNCHECKED, behind: "storage" });
+    // The order's page says it in these words: it is no engine error with words of its own.
+    const e = await said.catch((e: unknown) => e);
+    expect(isAppError(e)).toBe(false);
+    expect(estimateRefusal(e, false, null).general).toBe(UNCHECKED);
+    expect([a.shieldedMoveQuote, a.shieldedMove, a.stopPurchaseMoves].map((f) => vi.mocked(f).mock.calls.length)).toEqual([0, 0, 0]);
+    // The second look at the moves, once the Dash wallet fell short, counts as much as the first.
+    const second = api();
+    vi.mocked(second.purchaseMoves).mockResolvedValueOnce([]).mockRejectedValueOnce(storage);
+    await expect(estimateWithShielded(second, WALLET_A, short, spec(), ORDER)).rejects.toBeInstanceOf(PayFundingUnread);
+    // All of Shielded may have moved for this order: an empty balance says nothing of what is on its way.
+    await expect(estimateWithShielded(unread({ shieldedStatus: vi.fn(async () => status({ balance: "0" })) }), WALLET_A, short, spec(), ORDER)).rejects.toBeInstanceOf(PayFundingUnread);
+    // What breaks the read of the moves may break the read of the status too.
+    for (const code of ["storage", "internal", "platform.unavailable"] as const)
+      await expect(estimateWithShielded(unread({ shieldedStatus: vi.fn().mockRejectedValue(appError(code)) }), WALLET_A, short, spec(), ORDER)).rejects.toBeInstanceOf(PayFundingUnread);
+    // A wallet that locked meanwhile keeps its own words.
+    const locked = appError("vault.locked");
+    await expect(estimateWithShielded(unread({ purchaseMoves: vi.fn().mockRejectedValue(locked) }), WALLET_A, short, spec(), ORDER)).rejects.toBe(locked);
+  });
+
+  it.each(["vault.locked", "network_not_open", "shielded.store_closed"] as const)("says %s where neither the moves nor the status can be read, not that the Dash wallet falls short", async (code) => {
+    const moves = appError(code);
+    const status = appError(code);
+    const read = (purchaseMoves: unknown, shieldedStatus: unknown, refusal: unknown = noCoins) =>
+      expect(estimateWithShielded(api({ purchaseMoves: vi.fn().mockRejectedValue(purchaseMoves), shieldedStatus: vi.fn().mockRejectedValue(shieldedStatus) }), WALLET_A, vi.fn().mockRejectedValue(refusal), spec(), ORDER)).rejects;
+    await read(moves, status).toBe(moves);
+    // One of the two reads is enough to know it.
+    await read(moves, appError("storage")).toBe(moves);
+    await read(appError("storage"), status).toBe(status);
+    // A payment refused for another reason keeps that one.
+    const cancelled = appError("send.cancelled");
+    await read(moves, status, cancelled).toBe(cancelled);
+    // Shielded that is not active has moved nothing.
+    await expect(estimateWithShielded(api({ purchaseMoves: vi.fn().mockRejectedValue(moves), shieldedStatus: vi.fn(async () => ({ active: false }) as ShieldedStatus) }), WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), ORDER)).rejects.toBe(noCoins);
+  });
+
+  it("keeps the payment's own refusal where no move can be on its way, or it is no shortfall", async () => {
+    const unread = (over = {}) => api({ purchaseMoves: vi.fn().mockRejectedValue(appError("storage")), ...over });
+    const refusedWith = (a: ReturnType<typeof api>, e: unknown) => expect(estimateWithShielded(a, WALLET_A, vi.fn().mockRejectedValue(e), spec(), ORDER)).rejects.toBe(e);
+    await refusedWith(unread({ shieldedStatus: vi.fn(async () => status({ active: false })) }), noCoins);
+    await refusedWith(unread({ shieldedStatus: vi.fn(async () => null) }), noCoins);
+    // A missing signer says nothing of what is on its way.
+    const signer = vi.fn().mockRejectedValue(appError("platform.signer_unavailable"));
+    await refusedWith(unread({ shieldedStatus: signer }), noCoins);
+    await refusedWith(unread({ purchaseMoves: signer, shieldedStatus: signer }), noCoins);
+    await refusedWith(unread(), appError("send.cancelled"));
+    // Read, and nothing on its way: a balance still confirming is said as before.
+    await refusedWith(api({ shieldedStatus: vi.fn(async () => status({ balance: "0" })) }), noCoins);
+  });
+
+  it("asks again after 2 seconds, then at growing pauses of a minute at most", () => {
+    expect([1, 2, 3, 4, 5, 6, 7, 50].map(askAgainMs)).toEqual([2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000, 60_000]);
   });
 
   /** A Dash wallet that pays once it holds the invoice and the fee, and refuses as the engine does. */

@@ -10,6 +10,8 @@ export const dex = {
     sellAction: "Sell Dash",
     activeSwaps: "Recent swaps",
     noOrders: "No swaps yet.",
+    /** In place of the recent swaps: there are some, and only the wallet's keys open them. */
+    keysFirst: "Add this wallet's keys to see its swaps.",
     refreshAll: "Refresh",
     loading: "Loading markets…",
     retry: "Try again",
@@ -205,16 +207,14 @@ export const dex = {
     },
     /** Refunds of a sale, and what a purchase buys, go to an address of the wallet. */
     needsPhrase: "Any Dash that still arrives here needs the recovery phrase or a backup.",
-    "needsPhrase@mobile": "Any Dash that still arrives here needs the recovery phrase or a backup you saved outside the app.",
     /** A wallet its recovery phrase can't bring back. */
     needsBackup: "Any Dash that still arrives here needs a backup made before, or the file or keys you added its wallet with.",
-    "needsBackup@mobile": "Any Dash that still arrives here needs a backup you saved outside the app, or the file or keys you added its wallet with.",
     /** A wallet this phone's PIN, biometric or lock protects: no backup file of it opens anywhere else. */
     needsPhraseOnly: "Any Dash that still arrives here needs the recovery phrase.",
     /** As above, a wallet whose phrase does not hold all of it (Dash Core's) or that has none. */
     needsKeysOnly: "Any Dash that still arrives here needs the file or keys you added the wallet with.",
     /** As above, wallets of both kinds, or one whose phrase is not known: right for each of them. */
-    needsPhraseOrKeys: "Any Dash that still arrives here needs its wallet's recovery phrase. A wallet its phrase can't fully bring back needs the file or keys you added it with, or an export for Dash Core.",
+    needsPhraseOrKeys: "Any Dash that still arrives here needs its wallet's recovery phrase. A wallet its phrase can't fully bring back needs the file or keys you added it with.",
     copy: "Copy swap details",
   },
 } as const satisfies Tree;

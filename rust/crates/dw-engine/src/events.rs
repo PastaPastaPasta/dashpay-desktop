@@ -4011,6 +4011,9 @@ impl EventHandler for SessionHub {
     }
 
     fn on_error(&self, error: &str) {
+        if self.tracker().set_failed() {
+            self.pump.mark_sync();
+        }
         self.emit(EngineEvent::Notice {
             network: Some(self.network.clone()),
             code: NoticeCode::SpvError,

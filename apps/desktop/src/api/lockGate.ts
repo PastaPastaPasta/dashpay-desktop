@@ -266,6 +266,8 @@ export const LOCKED_COMMANDS: ReadonlySet<string> = new Set<keyof IpcBackend>([
   "wifiImportEnded",
   "checkMnemonic",
   "recoverWithMnemonic",
+  // A phone lost the key: an empty vault takes the place of one nothing opens. Returns no secret.
+  "startOver",
   // The wallets' ids and names: Forgot passphrase's choice, and the wallet a tapped notification names.
   "walletNames",
   "takeLinks",

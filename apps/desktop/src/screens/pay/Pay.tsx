@@ -14,7 +14,7 @@ import { useCoinJoinStatus } from "../../coinjoin/queries";
 import { corePools } from "../../format/homeBalance";
 import { WalletName } from "../../components/walletName";
 import { Chip, DashButton } from "../../components/basics";
-import { EVM_CHOICES, type ExternalCryptoMatch } from "../../dex/address";
+import { detectExternalCrypto, EVM_CHOICES, type ExternalCryptoMatch } from "../../dex/address";
 import { resolveCatalogAsset } from "../../dex/link";
 import { refreshAfter, useContactDetail, useContactsOwner, useHasKeys } from "../../contacts/queries";
 import { publicly } from "../../contacts/model";
@@ -44,7 +44,7 @@ import { PayBanner } from "./PayBanner";
 import { BalanceAmount, BalancePaySheet, FromStep, useBalancePay } from "./PayFromBalance";
 import { HeldPlatformSend, PayFromPlatform, platformSendMayLand } from "./PayFromPlatform";
 import { ShieldedMemo, useShieldedPay } from "./PayFromShielded";
-import { fundsRows, usePayFunds, type FundsChoice } from "./payFunds";
+import { fundsRefusal, fundsRows, usePayFunds, type FundsChoice } from "./payFunds";
 import { RecipientField } from "./RecipientField";
 import { ResultSheet, SendingSheet } from "./ResultSheet";
 import { UnsignedPsbt } from "./UnsignedPsbt";
@@ -54,7 +54,6 @@ import { useNameStillTheirs, useReviewedPayee } from "./payeeName";
 import { AmountFields, amountLineOf, draftSpec, FormField, PayFooter, payFormKey, useAvailable, useAvailableRead, useEstimate, useMax, usePayAmount, usePaySheets } from "./form";
 import { defaultSource, type SourceChoice } from "./defaultSource";
 import { chosenReason, coreRowDuffs, fromRows, liveSources, plainOffer, shieldedMostKind, sourceLabel, type FromRow, type PaySource } from "./fromBalance";
-import { pendingShortfall } from "../../format/spendable";
 import { useCoreGap } from "../../payments/coreGap";
 import { useCoinJoinFree } from "../../components/CoinJoinFree";
 import { addressProblem, confirmedOf, DEFAULT_ADVANCED, isContact, multiRecipientPay, outpointOf, pendingLine, recipientOf, reviewBlockedReason, type Advanced } from "./model";
@@ -189,12 +188,17 @@ export function Pay({
     },
   };
   const [label, setLabel] = useState(prefill?.label ?? "");
-  const labelOrigin = useRef<"none" | "user" | "link">(prefill?.label ? "link" : "none");
-  const setLabelFrom = (origin: "none" | "user" | "link", value: string) => {
+  const labelOrigin = useRef<"none" | "user" | "link" | "saved">(prefill?.label ? "link" : "none");
+  /** The name a link or a scanned code gave, until the user writes in the field: the review says whose word it is, and
+   * the payment goes without it, so that it is not saved to the address book as a name of the user's. */
+  const [linkLabel, setLinkLabel] = useState(prefill?.label ?? "");
+  const [reviewedLinkLabel, setReviewedLinkLabel] = useState("");
+  const setLabelFrom = (origin: "none" | "user" | "link" | "saved", value: string) => {
     labelOrigin.current = value === "" ? "none" : origin;
     setLabel(value);
+    setLinkLabel(origin === "link" ? value : "");
     // A label or message a link or a scan filled is shown, even after the note was folded away.
-    if (origin === "link" && value !== "") setNoteOpen(null);
+    if (origin !== "user" && value !== "") setNoteOpen(null);
   };
   const [message, setMessage] = useState(prefill?.message ?? "");
   const messageOrigin = useRef<"none" | "user" | "link">(prefill?.message ? "link" : "none");
@@ -275,7 +279,7 @@ export function Pay({
     focusAmountFirst.current = false;
     setLinkUsername(null);
     if (amountOrigin.current === "link") setAmountFrom("none", "");
-    if (labelOrigin.current === "link") setLabelFrom("none", "");
+    if (labelOrigin.current === "link" || labelOrigin.current === "saved") setLabelFrom("none", "");
     if (messageOrigin.current === "link") setMessageFrom("none", "");
     setFound(null);
     setExternal(null);
@@ -322,7 +326,7 @@ export function Pay({
   const focusRecipient = () => requestAnimationFrame(() => recipientField.current?.focus());
   const chooseSaved = (address: string, name: string) => {
     changeRecipient(address);
-    if (labelOrigin.current === "none" && name) setLabelFrom("link", name);
+    if (labelOrigin.current === "none" && name) setLabelFrom("saved", name);
     focusRecipient();
   };
   const pickContact = (picked: PickedPayee) => {
@@ -685,12 +689,12 @@ export function Pay({
     : routeSource === "shielded" ? shielded.problem : chosenReason(rows, routeSource);
   const routeDuffs = routed && amount.settled && !amount.fiat.error && typeof duffs === "number" && duffs > 0 ? duffs : null;
   const routeBlocked = scanner.busy || locked || sheets.held || (routeSource === "core" && rescanHeld);
-  const routeQuote = useSendRouteQuote(walletId, !routeBlocked && !routeRowWhy ? routeSource : null, address?.address ?? null, routeDuffs, routeCoins);
+  const [routeConfirm, setRouteConfirm] = useState<{ quote: PaymentQuote; wallet?: WalletPayee; tip?: TipRecipient } | null>(null);
+  const routeQuote = useSendRouteQuote(walletId, !routeBlocked && !routeRowWhy ? routeSource : null, address?.address ?? null, routeDuffs, routeCoins, routeConfirm !== null);
   const routeProblem = routeRowWhy ?? (routeDuffs !== null && routeQuote.isError ? routeErrorText(routeQuote.error, "start", { credits: (credits) => shown.withUnit(Number(BigInt(credits) / 1000n)), duffs: shown.withUnit, chain: shown.chain, unit: shown.amountUnit }, routeSource, coinsChosen) : null);
   const quote = !routeProblem && !routeBlocked && routed && routeDuffs !== null ? routeQuote.data : undefined;
   const routeBalance = useRouteSourceBalance(walletId, quote?.source);
   const routeTotal = quote ? paymentTotal(quote, routeBalance) : null;
-  const [routeConfirm, setRouteConfirm] = useState<{ quote: PaymentQuote; wallet?: WalletPayee; tip?: TipRecipient } | null>(null);
   // The move into the address's own balance opens Transfer here, as Myself does.
   const openNext = (move: "coreToShielded" | "coreToPlatform" | "shieldedToPlatform" | "platformToShielded" | "shieldedToCore" | "platformToCore" | "coreToMixing" | "mixedToShielded") => {
     if (move === "mixedToShielded") transferFor(b, walletId).startAt("mixed", "shielded");
@@ -779,7 +783,7 @@ export function Pay({
       ? { identity, contact, amount: duffs, subtractFee, note: note.trim() || null }
       : targetWalletId !== null
         ? (targetAddress !== null ? recipientOf({ address: targetAddress, amount: duffs, subtractFee, label: "", message: note }) : null)
-        : address?.route === "core" ? recipientOf({ address: address.address, amount: duffs, subtractFee, label, message }) : null;
+        : address?.route === "core" ? recipientOf({ address: address.address, amount: duffs, subtractFee, label: linkLabel === "" ? label : "", message }) : null;
   const summed = typeof duffs === "number" && more.every((r) => r.amount !== null)
     ? [{ address: contact === null && address?.route === "core" ? address.address : null, amount: duffs, subtractFee }, ...more.map((r) => ({ address: r.recipient?.address ?? null, amount: r.amount!, subtractFee: r.subtractFee }))]
     : [];
@@ -863,6 +867,7 @@ export function Pay({
     setReviewedWallet(walletReviewed);
     reviewedUser.current = tip ? found : null;
     setReviewedTip(tip);
+    setReviewedLinkLabel(linkLabel.trim());
     // An address payment is named by its address: a label may be a link's own text.
     paidTo.current = isContact(spec.recipient)
       ? null // Named as the review does, below.
@@ -884,14 +889,18 @@ export function Pay({
   // A payment the phone's scanner read with an amount: its review opens once it is ready. An edit,
   // a refusal, or a form that pays some other way (a balance, Platform) leaves the form as it is.
   const [scanReview, setScanReview] = useState(() => ui.get().payReview);
+  const [scannedSwap] = useState(() => (scanReview && prefill ? detectExternalCrypto(prefill.address) : null));
+  const [askingSwap, setAskingSwap] = useState(false);
   useEffect(() => {
-    if (!scanReview) return;
-    const id = setTimeout(() => setScanReview(false), 10_000);
+    if (!scanReview || askingSwap) return;
+    // A swap's coins, prices and quote are read from the network.
+    const id = setTimeout(() => setScanReview(false), scannedSwap ? 30_000 : 10_000);
     return () => clearTimeout(id);
-  }, [scanReview]);
+  }, [scanReview, askingSwap, scannedSwap]);
   useEffect(() => {
     if (!scanReview) return;
     if (ui.get().payReview) ui.set({ payReview: false });
+    if (scannedSwap) return;
     // A name the link claims for the payee is said only on the form: that form is shown, not skipped.
     if (amountOrigin.current !== "link" || linkUsername !== null || estimate.isError || general !== null || amount.fiat.error || (amount.settled && amount.error)) setScanReview(false);
     else if (ready && estimate.data && spec && !hold && phase.kind === "editing" && started !== null && watchOnly !== undefined) {
@@ -959,6 +968,8 @@ export function Pay({
     available: externalAvailable,
     maxBudget: externalMaxBudget,
     choice: externalFunds.choice,
+    maxFrom: externalFunds.joined ? externalFunds.maxFrom : externalFunds.choice,
+    waits: !!externalFunds.waiting && externalFunds.choice !== "core",
     address: external?.address ?? null,
     pending: pendingCore,
   });
@@ -969,16 +980,18 @@ export function Pay({
     : externalAmount.waitingForPrice ? externalAmount.unit === "asset" ? t("dex.sell.quoting") : t("pay.external.loadingPrice", { unit: externalAmount.activeUnitLabel })
     : null;
   const externalOver = externalAmount.duffs !== null && externalFunds.short(externalAmount.duffs);
-  const externalPending = externalOver ? pendingShortfall(externalAmount.duffs!, externalAvailable!, pendingCore, shown.withUnit) : null;
+  const externalRefusal = externalOver ? fundsRefusal(externalFunds, externalAmount.duffs!, pendingCore, shown.withUnit) : null;
   const externalBlocked = !external ? null
     : externalHold ?? externalAmount.shownError ?? externalAmount.maxError
     ?? (externalAmount.duffs === null || externalAmount.duffs <= 0
       ? t("pay.external.enterAmount", { unit: externalAmount.activeUnitLabel })
-      : externalOver ? externalPending ?? t("pay.external.exceedsBalance") : null);
+      : externalRefusal ? externalRefusal.text ?? t("pay.external.exceedsBalance") : null);
   // A phone's amount row says a refusal of the amount, and an empty one needs no words, as for any other payment:
   // its footer says only the rest (a wallet that cannot swap, a price or a quote not there).
   const externalLine = externalAmount.line
-    ?? (externalPending !== null ? pendingLine(pendingCore, shown.withUnit) : externalOver ? { line: t("pay.amountLine.moreThanCanSend") } : null);
+    ?? (externalRefusal === null ? null
+      : externalRefusal.why === "confirming" ? pendingLine(pendingCore, shown.withUnit)
+      : { line: t("pay.amountLine.moreThanCanSend"), ...(externalRefusal.text !== null && { hint: externalRefusal.text }) });
   const phoneForm = compact && shown.phone;
   const externalQuiet = phoneForm && externalHold === null && (externalLine !== null || externalAmount.shownError === null);
   const externalHeld = (duffs: number) => (discreet ? null : shown.briefWithUnit(duffs));
@@ -989,7 +1002,6 @@ export function Pay({
       detail: undefined,
     }),
   };
-  const [askingSwap, setAskingSwap] = useState(false);
   const externalReason = asksForSwap ? null : externalBlocked;
   const continueInDex = () => {
     if (!external || !externalChoice || externalBlocked !== null || externalAmount.duffs === null || externalAmount.duffs <= 0) return;
@@ -1010,6 +1022,20 @@ export function Pay({
     // The payment is Swap's now: Send, kept, must not offer it again.
     clearAll();
   };
+  // The same for another coin's code: on to the swap's review, with the amount the code asks for. The swap services
+  // are asked about first, as Continue does.
+  useEffect(() => {
+    if (!scanReview || !scannedSwap || askingSwap) return;
+    if (external === null ? entry.text !== prefill?.address
+      : external.address !== scannedSwap.address || externalAssetId !== scannedSwap.assetId || externalAmount.unit !== "asset" || externalAmount.value !== scannedSwap.externalAmount) setScanReview(false);
+    else if (external === null || watchOnly === undefined || locked || scanner.busy) return;
+    else if (asksForSwap) setAskingSwap(true);
+    else if (externalAmount.waitingForPrice || externalFunds.available === undefined || externalFunds.limits === undefined) return;
+    else {
+      setScanReview(false);
+      continueInDex();
+    }
+  });
 
   // What the phone's Options row holds, on its second line: only what was chosen; nothing chosen, no line.
   const optionsNote = [
@@ -1121,7 +1147,7 @@ export function Pay({
               updateEntry({ ...current, text: match.address });
               setExternal(match);
               setExternalAssetId(match.assetId);
-              requestAnimationFrame(() => amountField.current?.focus());
+              if (!scanReview) requestAnimationFrame(() => amountField.current?.focus());
             }}
             onContact={pickContact}
             onWallet={pickWallet}
@@ -1167,7 +1193,7 @@ export function Pay({
             {external && (
               <>
                 <section className="pay-section">
-                  <FromStep rows={fundsRows(externalFunds, externalRow, externalHeld, externalAmount.duffs)} source={externalFunds.offered ? externalFunds.choice : "core"} onChange={setExternalFunds} onFreeCoinJoin={freeCoinJoin.run} />
+                  <FromStep rows={fundsRows(externalFunds, externalRow, externalHeld, externalAmount.duffs)} source={externalFunds.offered ? externalFunds.choice : "core"} onChange={setExternalFunds} onFreeCoinJoin={watchOnly ? undefined : freeCoinJoin.run} />
                 </section>
                 {phoneForm ? <ExternalPayRows amount={externalAmount} choices={external.evmChoices} assetId={externalAssetId} assetLabel={externalChoice?.label} onAsset={setExternalAssetId} /> : external.isEvm && (
                   <section className="pay-section">
@@ -1198,7 +1224,7 @@ export function Pay({
                     <Chip tone="info">{t("onboarding.hardware.name")}</Chip>
                   </div>
                 ) : (
-                  <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={!moveFirst && !platformPay && chosenForYou} onNext={moveFirst ? openNext : undefined} held={shieldedActive ? shielded.held : null} disabled={sheets.held} onFreeCoinJoin={freeCoinJoin.run} />
+                  <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={!moveFirst && !platformPay && chosenForYou} onNext={moveFirst ? openNext : undefined} held={shieldedActive ? shielded.held : null} disabled={sheets.held} onFreeCoinJoin={watchOnly ? undefined : freeCoinJoin.run} />
                 )}
               </section>
             )}
@@ -1274,7 +1300,7 @@ export function Pay({
                             return phoneLabel ? <FormField label={t("pay.options.note")}>{(p) => field(p)}</FormField> : field();
                           })()}
                           {phoneLabel && (
-                            <FormField label={t("pay.toAddress.label")} hint={t("pay.toAddress.labelHint")}>
+                            <FormField label={t("pay.toAddress.label")} hint={t(linkLabel === "" ? "pay.toAddress.labelHint" : "pay.toAddress.linkLabelHint")}>
                               {(p) => <input {...p} data-testid="pay-label" value={label} autoComplete="off" enterKeyHint="done" onChange={(e) => setLabelFrom("user", e.target.value)} />}
                             </FormField>
                           )}
@@ -1334,7 +1360,7 @@ export function Pay({
                     <>
                       {/* A username's published address is never saved to the address book under a label. */}
                       {!tip && (
-                        <FormField label={t("pay.toAddress.label")} hint={t("pay.toAddress.labelHint")}>
+                        <FormField label={t("pay.toAddress.label")} hint={t(linkLabel === "" ? "pay.toAddress.labelHint" : "pay.toAddress.linkLabelHint")}>
                           {(p) => <input {...p} data-testid="pay-label" value={label} autoComplete="off" onChange={(e) => setLabelFrom("user", e.target.value)} />}
                         </FormField>
                       )}
@@ -1455,6 +1481,7 @@ export function Pay({
       {phase.kind === "confirm" && (
         <ConfirmSheet
           tip={reviewedTip}
+          linkLabel={reviewedLinkLabel}
           confirmed={phase.confirmed}
           spec={phase.spec}
           coins={advanced}
@@ -1526,7 +1553,10 @@ export function Pay({
             setAskingSwap(false);
             continueInDex();
           }}
-          onClose={() => setAskingSwap(false)}
+          onClose={() => {
+            setAskingSwap(false);
+            setScanReview(false);
+          }}
         />
       )}
       {duplicateAsk !== null && (

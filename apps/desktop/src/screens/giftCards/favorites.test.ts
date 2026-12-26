@@ -48,7 +48,7 @@ describe("pinned gift card merchants", () => {
       txid: "abc", paymentUnknown: false, createdAt: 2, expiresAt: 0,
     }], [], [{
       id: "cr", merchantId: "cr-6", merchantName: "Shop 6", cents: 2500, paymentCents: 2500, discountBps: 0,
-      status: "rejected", reason: "underpaid", invoice: null, txid: "def", paymentUnknown: false, country: null,
+      status: "rejected", reason: "underpaid", network: "core", invoice: null, txid: "def", paymentUnknown: false, country: null,
       refundAddress: null, createdAt: 1, expiresAt: 0,
     }]);
     expect(orders.map((o) => o.statusHint)).toEqual(["paymentSubmitted", "paymentSubmitted"]);
@@ -117,7 +117,7 @@ describe("a wallet's favorite stores", () => {
   const amazon = { id: "ctx-amz", name: "Amazon", values: [1000], min: null, max: null, wholeDollarsOnly: false, discountBps: 0, hasLogo: false };
   const piggy = { id: "pg-amz", name: "Amazon" };
   const bitrefill = { ...appleStore, id: "amazon-usa", name: "Amazon USA" };
-  const relay = { ...amazon, id: "relay-amz", range: false, delayed: false, countries: ["US"], savings: [], terms: null, instructions: null };
+  const relay = { ...amazon, id: "relay-amz", range: false, delayed: false, shielded: true, countries: ["US"], savings: [], terms: null, instructions: null, links: [] };
   const ctxOnly = mergeMerchants([amazon], [], []);
 
   describe.each(["CTX", "CardsRelay"])("%s with same-name Bitrefill products", (provider) => {

@@ -312,7 +312,7 @@ describe("D4 steps and D5 failure copy", () => {
     // Credits are not Dash: no amounts for them.
     expect(failureText(failure("platform.insufficient_credits", { needed: "5", available: "1" }), amount)).toBe("The DashPay balance does not cover the username.");
     expect(failureText(failure("platform.grant_exceeded"), amount)).toBe("The fee went above what you approved.");
-    expect(failureText(failure("name.taken"), amount)).toBe("It stopped with name.taken.");
+    expect(failureText(failure("name.invalid"), amount)).toBe("It stopped with name.invalid.");
     // C-funding F10: a paid failure from the Platform balance; another source's has no copy yet.
     expect(failureText(failure("registration.refunded", { retryable: false }), amount, false, true)).toBe(
       "The username couldn't be created. A fee and a penalty were taken from your Platform balance; the rest is untouched.",
@@ -544,6 +544,20 @@ describe("Home's DashPay row still being found", () => {
     expect(homeCardPending(inputs({ kind: "startupIncomplete", startup: "noIdentity" }))).toBe(true);
   });
 
+  it("waits for why an identity has no username, and says it alone: never first that one can be registered", () => {
+    const nameless = summary({ mainName: null, names: [] });
+    const unread = inputs(READY, { main: nameless, closedVote: null, closedVoteUnread: true });
+    expect(homeCardPending(unread)).toBe(true);
+    expect(homeCard(unread)).toBeNull();
+    expect(joinModel(unread, null, null, ...NO_OTHERS)).toEqual({ kind: "join", shortfall: null, waiting: true, open: null });
+    const read = { ...unread, closedVoteUnread: false };
+    expect(homeCardPending(read)).toBe(false);
+    expect(homeCard(read)).toMatchObject({ state: "noUsername", lines: [COPY.noUsername.message] });
+    expect(homeCard({ ...read, closedVote: "The vote closed." })).toMatchObject({ state: "noUsername", lines: ["The vote closed."] });
+    // An identity with a username has no such wait.
+    expect(homeCardPending(inputs(READY, { main: summary(), closedVoteUnread: true }))).toBe(false);
+  });
+
   it("is not pending once there is an answer: a card, nothing to show, or a failure", () => {
     expect(homeCardPending(inputs(undefined, { statusError: true }))).toBe(false);
     expect(homeCardPending(inputs(READY, { main: summary() }))).toBe(false);
@@ -560,5 +574,20 @@ describe("Home's DashPay row still being found", () => {
     expect(homeCardPending(inputs({ kind: "startupIncomplete", startup: "waitingForNetwork" }))).toBe(false);
     expect(homeCardPending(inputs({ kind: "startupIncomplete", startup: "notRun" }))).toBe(false);
     expect(homeCardPending(inputs(READY, { statusError: true, mainUnread: true }))).toBe(false);
+  });
+});
+
+describe("a wallet whose keys are not on this device", () => {
+  const paused = inputs({ kind: "registering", draft: "reg-1" } as DashPayStatus, { registration: row({ running: false, waiting: null, failure: failure("platform.unavailable") }) });
+  it("holds what its keys must sign, and says so", () => {
+    expect(homeCard(paused)?.action).toMatchObject({ kind: "continue", disabled: false });
+    const held = homeCard({ ...paused, keyless: true });
+    expect(held?.action).toMatchObject({ kind: "continue", disabled: true });
+    expect(held?.lines.at(-1)).toBe(t("home.keysFirst"));
+    const both = homeCard({ ...paused, registration: row({ running: false, waiting: "paymentHeld" }), keyless: true });
+    expect([both?.action?.disabled, both?.secondary?.disabled]).toEqual([true, true]);
+  });
+  it("leaves the rest of its cards as they are", () => {
+    for (const i of [inputs(undefined, { statusError: true }), inputs({ kind: "noIdentity", reason: "watchOnly" } as DashPayStatus)]) expect(homeCard({ ...i, keyless: true })).toEqual(homeCard(i));
   });
 });

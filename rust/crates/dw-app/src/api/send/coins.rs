@@ -34,6 +34,9 @@ pub struct Utxo {
     pub coinjoin_denominated: bool,
     /// Completed mixing rounds; `null` when not denominated or unknown.
     pub coinjoin_rounds: Option<u32>,
+    /// On the CoinJoin account: a payment from coins picked by hand refuses
+    /// it. It takes a denomination that is on an ordinary account.
+    pub coinjoin_account: bool,
     /// Spendable now: mature, not locked or reserved, keys available.
     pub spendable: bool,
     /// Can fund an ordinary asset lock under the library's final-input policy.
@@ -91,6 +94,7 @@ impl From<CoinInfo> for Utxo {
             is_coinbase,
             coinjoin_denominated,
             coinjoin_rounds,
+            coinjoin_account,
             spendable,
             asset_lock_spendable,
             excluded,
@@ -113,6 +117,7 @@ impl From<CoinInfo> for Utxo {
             is_coinbase,
             coinjoin_denominated,
             coinjoin_rounds,
+            coinjoin_account,
             spendable,
             asset_lock_spendable,
             excluded: excluded.map(Into::into),

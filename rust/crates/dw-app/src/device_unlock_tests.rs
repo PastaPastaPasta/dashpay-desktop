@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use dw_vault::fault::Fault;
 use serde_json::{Value, json};
 use tauri::Manager;
 
@@ -65,11 +66,13 @@ fn lock_state(demo: &Demo) -> Value {
     demo.ok("lock_status", json!({}))
 }
 
+/// What an unlock behind the phone's prompt is asked with.
+fn by_prompt() -> Value {
+    json!({ "mixingOnly": false, "prompt": prompt() })
+}
+
 fn unlock_device(demo: &Demo) -> Result<Value, Value> {
-    demo.call(
-        "unlock_with_device",
-        json!({ "mixingOnly": false, "prompt": prompt() }),
-    )
+    demo.call("unlock_with_device", by_prompt())
 }
 
 #[test]
@@ -472,19 +475,87 @@ fn a_device_secret_the_vault_refuses_unmarked_is_kept() {
     assert_eq!(*store.entries.lock().unwrap(), kept_entries);
 }
 
+/// The next passphrase change lands without holding, and the old vault file goes back for good.
+pub(crate) const UNDONE: [Fault; 3] = [Fault::DirSync; 3];
+/// It lands, and the disk takes nothing more: after a restart the new way opens the wallet.
+pub(crate) const UNCLEAR_NEW: [Fault; 6] = [
+    Fault::DirSync,
+    Fault::Move,
+    Fault::Move,
+    Fault::Move,
+    Fault::Move,
+    Fault::Move,
+];
+/// The old file goes back, but no folder sync holds: after a restart the old way opens it.
+pub(crate) const UNCLEAR_OLD: [Fault; 6] = [Fault::DirSync; 6];
+
+pub(crate) fn fail_vault_writes(vault: &std::path::Path, faults: &[Fault]) {
+    for fault in faults {
+        dw_vault::fault::arm(vault, *fault);
+    }
+}
+
+/// After a restart the user tries what the app asks for: the device lock. Only where the passphrase is in
+/// force does that lead to it.
+#[test]
+fn add_passphrase_that_fails_leaves_a_way_in_after_a_restart() {
+    for (faults, code, device_opens) in [
+        (&UNDONE[..], "storage", true),
+        (&UNCLEAR_OLD[..], "vault.change_unclear", true),
+        (&UNCLEAR_NEW[..], "vault.change_unclear", false),
+    ] {
+        let store = FakeStore::new();
+        let (demo, _, _) = protected(&store);
+        unlock_device(&demo).unwrap();
+        let entries = store.entries.lock().unwrap().clone();
+        fail_vault_writes(&data_dir(&demo).join(dw_vault::VAULT_DIR), faults);
+        demo.err(
+            "add_passphrase",
+            json!({ "newPassphrase": "stronger", "prompt": prompt() }),
+            code,
+        );
+        assert_eq!(*store.entries.lock().unwrap(), entries, "{faults:?}");
+        demo.ok("close_network", json!({}));
+        demo.open();
+        if device_opens {
+            assert_eq!(unlock_device(&demo).expect("device")["state"], "unlocked");
+            assert!(index(&demo).unwrap().get("superseding").is_none());
+        } else {
+            let e = unlock_device(&demo).expect_err("the passphrase is in force");
+            assert_eq!(e["code"], "app.device_unlock_not_protected", "{e}");
+            let status = demo.ok("unlock", json!({ "passphrase": "stronger" }));
+            assert_eq!(status["state"], "unlocked");
+        }
+    }
+}
+
+/// Nothing changed, so the same change works at once, without a restart.
+#[test]
+fn add_passphrase_that_was_undone_can_be_tried_again() {
+    let store = FakeStore::new();
+    let (demo, _, _) = protected(&store);
+    unlock_device(&demo).unwrap();
+    fail_vault_writes(&data_dir(&demo).join(dw_vault::VAULT_DIR), &UNDONE);
+    let args = json!({ "newPassphrase": "stronger", "prompt": prompt() });
+    demo.err("add_passphrase", args.clone(), "storage");
+    demo.ok("add_passphrase", args);
+    demo.ok("lock", json!({}));
+    assert_eq!(
+        demo.ok("unlock", json!({ "passphrase": "stronger" }))["state"],
+        "unlocked"
+    );
+}
+
 #[test]
 fn add_passphrase_marks_its_slot_before_the_vault_changes() {
     let store = FakeStore::new();
     let (demo, _, _) = protected(&store);
     unlock_device(&demo).unwrap();
-    dw_vault::fault::arm(
-        &data_dir(&demo).join(dw_vault::VAULT_DIR),
-        dw_vault::fault::Fault::DirSync,
-    );
+    fail_vault_writes(&data_dir(&demo).join(dw_vault::VAULT_DIR), &UNCLEAR_NEW);
     demo.err(
         "add_passphrase",
         json!({ "newPassphrase": "stronger", "prompt": prompt() }),
-        "storage",
+        "vault.change_unclear",
     );
     assert_eq!(index(&demo).unwrap()["superseding"], true);
     // This session still holds the old passphrase: its unlock proves nothing about the file.
@@ -782,6 +853,221 @@ pub(crate) fn wait_for_a_backup(demo: &Demo) {
     }
 }
 
+/// Whoever holds an unlocked wallet can't try its passphrase on its own backup
+/// without end, and neither a wrong nor a right one there moves the count of
+/// wrong unlocks.
+#[test]
+fn a_backup_is_no_way_to_guess_the_wallets_passphrase() {
+    let demo = phone(&FakeStore::new());
+    let failed = || demo.ok("lock_status", json!({}))["failedAttempts"].clone();
+    demo.ok("create_vault", json!({ "passphrase": "typed" }));
+    let wallet = demo.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"].clone();
+    wait_for_a_backup(&demo);
+    let path = demo.ok("backups", json!({}))[0]["path"].clone();
+    let restore = |p: &str| json!({ "path": path, "passphrase": p });
+    demo.err(
+        "authorize",
+        json!({ "purpose": { "kind": "revealSecret" }, "walletId": wallet, "credential": { "kind": "passphrase", "passphrase": "no" } }),
+        "vault.wrong_passphrase",
+    );
+    assert_eq!(failed(), json!(1));
+    demo.err("restore_backup", restore("typed"), "backup.already_exists");
+    assert_eq!(failed(), json!(1), "a right one resets nothing");
+    for guess in ["one", "two", "three"] {
+        demo.err("restore_backup", restore(guess), "backup.wrong_passphrase");
+    }
+    demo.err("restore_backup", restore("four"), "vault.throttled");
+    demo.err("restore_backup", restore("typed"), "vault.throttled");
+    assert_eq!(failed(), json!(1));
+    demo.ok("lock", json!({}));
+    demo.ok("unlock", json!({ "passphrase": "typed" }));
+}
+
+/// An earlier passphrase opens its backup and leaves the count of wrong ones
+/// as it is; a backup from before a wipe counts them as well.
+#[test]
+fn an_earlier_passphrase_and_an_earlier_vault_give_no_free_guesses() {
+    let demo = phone(&FakeStore::new());
+    let pw = |p: &str| json!({ "kind": "passphrase", "passphrase": p });
+    demo.ok("create_vault", json!({ "passphrase": "old" }));
+    let wallet = demo.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"].clone();
+    let mine = demo.ok(
+        "backup_wallet",
+        json!({ "walletId": wallet, "fileName": "mine.dwbackup" }),
+    )["path"]
+        .clone();
+    let restore = |p: &str| json!({ "path": mine, "passphrase": p });
+    demo.ok(
+        "change_passphrase",
+        json!({ "oldPassphrase": "old", "newPassphrase": "new" }),
+    );
+    for guess in ["one", "two"] {
+        demo.err("restore_backup", restore(guess), "backup.wrong_passphrase");
+    }
+    demo.err("restore_backup", restore("old"), "backup.already_exists");
+    demo.err(
+        "restore_backup",
+        restore("three"),
+        "backup.wrong_passphrase",
+    );
+    demo.err("restore_backup", restore("four"), "vault.throttled");
+    // The backup's own wait, not only the vault's: it holds for the right one too.
+    demo.err("restore_backup", restore("old"), "vault.throttled");
+
+    let demo = phone(&FakeStore::new());
+    demo.ok("create_vault", json!({ "passphrase": "old" }));
+    let wallet = demo.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"].clone();
+    let mine = demo.ok(
+        "backup_wallet",
+        json!({ "walletId": wallet, "fileName": "mine.dwbackup" }),
+    )["path"]
+        .clone();
+    let grant = demo.ok(
+        "authorize",
+        json!({ "purpose": { "kind": "wipe" }, "walletId": wallet, "credential": pw("old") }),
+    );
+    demo.ok(
+        "remove_wallet",
+        json!({ "walletId": wallet, "grantId": grant["id"] }),
+    );
+    demo.ok("destroy_vault", json!({ "credential": pw("old") }));
+    demo.ok("create_vault", json!({ "passphrase": "next" }));
+    let restore = |p: &str| json!({ "path": mine, "passphrase": p });
+    for guess in ["one", "two", "three"] {
+        demo.err("restore_backup", restore(guess), "backup.wrong_passphrase");
+    }
+    demo.err("restore_backup", restore("old"), "vault.throttled");
+}
+
+/// The backups a phone lists bring a wallet back: with the last wallet
+/// removed, and in a new vault after a wipe, there with the passphrase they
+/// were made under. A locked vault, a damaged file and a file nobody listed
+/// change nothing.
+#[test]
+fn a_listed_backup_brings_a_removed_wallet_back() {
+    let demo = phone(&FakeStore::new());
+    let pw = |p: &str| json!({ "kind": "passphrase", "passphrase": p });
+    let ids = || -> Vec<Value> {
+        let wallets = demo.ok("list_wallets", json!({}));
+        let wallets = wallets.as_array().unwrap().iter();
+        wallets.map(|w| w["walletId"].clone()).collect()
+    };
+    let listed = || demo.ok("automatic_backups", json!({ "walletId": null }))[0].clone();
+    let now = || {
+        let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        since.unwrap().as_secs()
+    };
+    let removed_at = std::cell::Cell::new(0);
+    let remove = |wallet: &Value, passphrase: &str| {
+        let grant = demo.ok(
+            "authorize",
+            json!({ "purpose": { "kind": "wipe" }, "walletId": wallet, "credential": pw(passphrase) }),
+        );
+        // The copy the store makes first is named by the second.
+        while now() <= removed_at.get() {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        demo.ok(
+            "remove_wallet",
+            json!({ "walletId": wallet, "grantId": grant["id"] }),
+        );
+        removed_at.set(now());
+    };
+    demo.ok("create_vault", json!({ "passphrase": "then" }));
+    let wallet = demo.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"].clone();
+    wait_for_a_backup(&demo);
+    let backup = listed();
+    assert_eq!(backup["walletId"], wallet);
+    let path = std::path::PathBuf::from(backup["path"].as_str().unwrap());
+    let restore = |passphrase: &str| json!({ "path": path, "passphrase": passphrase });
+
+    // A copy leaves the app only from the list, while it is unlocked, and on a phone.
+    demo.err(
+        "share_backup",
+        json!({ "path": path }),
+        "app.device_unsupported",
+    );
+    let unlisted = path.with_file_name("unlisted.dwbackup");
+    std::fs::copy(&path, &unlisted).unwrap();
+    demo.err(
+        "share_backup",
+        json!({ "path": unlisted }),
+        "invalid_argument",
+    );
+    demo.err(
+        "restore_backup",
+        json!({ "path": unlisted, "passphrase": "then" }),
+        "invalid_argument",
+    );
+    demo.err("restore_backup", restore("then"), "backup.already_exists");
+    demo.ok("lock", json!({}));
+    // The lock screen asks for neither: a locked window gets no list and no copy.
+    for (command, args) in [
+        ("backups", json!({})),
+        ("share_backup", json!({ "path": path })),
+    ] {
+        let refused = demo.err(command, args, "vault.locked");
+        assert_eq!(refused["data"]["kind"], "lockGate", "{command}");
+    }
+    demo.behind_lock_gate();
+    demo.err("share_backup", json!({ "path": path }), "vault.locked");
+    demo.err("restore_backup", restore("then"), "backup.vault_locked");
+    demo.ok("unlock", json!({ "passphrase": "then" }));
+
+    // "Back up wallet" leaves a file there too: listed as the user's, not as automatic.
+    demo.ok(
+        "backup_wallet",
+        json!({ "walletId": wallet, "fileName": "mine.dwbackup" }),
+    );
+    let all = demo.ok("backups", json!({}));
+    let mine = |b: &&Value| b["automatic"] == json!(false);
+    let mine: Vec<_> = all.as_array().unwrap().iter().filter(mine).collect();
+    assert_eq!(mine.len(), 1);
+    assert!(mine[0]["path"].as_str().unwrap().ends_with("mine.dwbackup"));
+    assert_eq!(listed()["path"], backup["path"]);
+
+    // The last wallet is removed: its backup is still listed.
+    remove(&wallet, "then");
+    assert!(ids().is_empty());
+    assert_eq!(listed()["path"], backup["path"]);
+    let whole = std::fs::read(&path).unwrap();
+    std::fs::write(&path, &whole[..whole.len() / 2]).unwrap();
+    demo.err("restore_backup", restore("then"), "backup.corrupt");
+    assert!(ids().is_empty());
+    std::fs::write(&path, &whole).unwrap();
+    demo.err("restore_backup", restore("now"), "backup.wrong_passphrase");
+    assert_eq!(demo.ok("restore_backup", restore("then")), json!([wallet]));
+
+    // Removed, it still follows the next passphrase, which another wallet's backups take.
+    remove(&wallet, "then");
+    demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    demo.ok(
+        "change_passphrase",
+        json!({ "oldPassphrase": "then", "newPassphrase": "later" }),
+    );
+    // Rewritten for it, not just opened with the vault's own key.
+    let since = std::time::Instant::now();
+    while std::fs::read(&path).unwrap() == whole {
+        assert!(since.elapsed() < std::time::Duration::from_secs(60));
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    assert_eq!(demo.ok("restore_backup", restore("later")), json!([wallet]));
+    let others: Vec<_> = ids().into_iter().filter(|id| *id != wallet).collect();
+    others.iter().for_each(|id| remove(id, "later"));
+
+    // A wipe keeps it too.
+    remove(&wallet, "later");
+    demo.ok("destroy_vault", json!({ "credential": pw("later") }));
+    let kept = demo.ok("automatic_backups", json!({ "walletId": null }));
+    let kept = kept.as_array().unwrap();
+    assert!(kept.iter().any(|b| b["path"] == backup["path"]));
+    demo.err("share_backup", json!({ "path": path }), "vault.locked");
+    demo.ok("create_vault", json!({ "passphrase": "now" }));
+    demo.err("restore_backup", restore("now"), "backup.wrong_passphrase");
+    assert_eq!(demo.ok("restore_backup", restore("later")), json!([wallet]));
+    assert_eq!(ids(), [wallet]);
+}
+
 /// A backup sealed to a secret only this phone keeps opens nowhere else: none
 /// is made. A passphrase wallet's still are.
 #[test]
@@ -866,10 +1152,7 @@ fn enroll(demo: &Demo) -> Result<Value, Value> {
 }
 
 fn unlock_biometric(demo: &Demo) -> Result<Value, Value> {
-    demo.call(
-        "unlock_with_biometrics",
-        json!({ "mixingOnly": false, "prompt": prompt() }),
-    )
+    demo.call("unlock_with_biometrics", by_prompt())
 }
 
 fn biometric_index(demo: &Demo) -> Option<Value> {
@@ -1048,15 +1331,32 @@ fn a_recovery_forgets_the_biometric_key() {
     assert!(store.entries.lock().unwrap().is_empty());
 }
 
-/// Runs `f`, which must answer in 60 s: a step slowed by load, never one queued behind a held
-/// probe, which holds its worker for [`HELD`].
-fn promptly<T>(what: &str, f: impl FnOnce() -> T) -> T {
+/// `cmd`'s answer, which must come in 60 s: a step slowed by load, never one queued behind what
+/// `held` holds, for up to [`HELD`]. A call that is late is let go through `held`, so that the test
+/// fails then.
+#[track_caller]
+pub(crate) fn promptly(
+    demo: &Demo,
+    held: &std::sync::mpsc::Sender<()>,
+    cmd: &str,
+    args: Value,
+) -> Result<Value, Value> {
     const BOUND: std::time::Duration = std::time::Duration::from_secs(60);
     const { assert!(BOUND.as_secs() * 4 < HELD.as_secs()) };
-    let at = std::time::Instant::now();
-    let out = f();
-    assert!(at.elapsed() < BOUND, "{what} took {:?}", at.elapsed());
-    out
+    let call = demo.caller();
+    let (answered, answer) = std::sync::mpsc::channel();
+    let answer = std::thread::scope(|s| {
+        s.spawn(move || answered.send(call(cmd, args)));
+        let answer = answer.recv_timeout(BOUND);
+        if answer.is_err() {
+            let _ = held.send(());
+        }
+        answer
+    });
+    match answer {
+        Ok(answer) => answer,
+        Err(e) => panic!("no answer to {cmd} within {BOUND:?}: {e}"),
+    }
 }
 
 /// Waits (at most 20 s) until `done`.
@@ -1085,16 +1385,16 @@ fn relaunch_held(demo: &Demo, store: &Arc<FakeStore>) -> std::sync::mpsc::Sender
 fn a_device_wallets_launch_never_waits_on_a_probe() {
     let store = FakeStore::new();
     let (demo, _, _) = protected(&store);
-    let _held = relaunch_held(&demo, &store);
+    let held = relaunch_held(&demo, &store);
     let probes = store.probe_count();
-    let status = promptly("the status", || demo.ok("device_unlock_status", json!({})));
+    let status = promptly(&demo, &held, "device_unlock_status", json!({})).unwrap();
     assert_eq!(
         (&status["protected"], &status["keyLost"]),
         (&json!(true), &json!(false)),
         "{status}"
     );
     assert_eq!(
-        promptly("the device prompt", || unlock_device(&demo)).unwrap()["state"],
+        promptly(&demo, &held, "unlock_with_device", by_prompt()).unwrap()["state"],
         "unlocked"
     );
     assert_eq!(
@@ -1110,12 +1410,12 @@ fn a_device_wallets_launch_never_waits_on_a_probe() {
 fn a_biometric_wallets_launch_never_waits_on_a_probe() {
     let store = FakeStore::new();
     let (demo, _, _) = biometric(&store);
-    let _held = relaunch_held(&demo, &store);
+    let held = relaunch_held(&demo, &store);
     let probes = store.probe_count();
-    let status = promptly("the status", || demo.ok("device_unlock_status", json!({})));
+    let status = promptly(&demo, &held, "device_unlock_status", json!({})).unwrap();
     assert_eq!(status["biometricUnlock"], true, "{status}");
     assert_eq!(
-        promptly("the biometric prompt", || unlock_biometric(&demo)).unwrap()["state"],
+        promptly(&demo, &held, "unlock_with_biometrics", by_prompt()).unwrap()["state"],
         "unlocked"
     );
     assert_eq!(
@@ -1134,33 +1434,32 @@ fn a_biometric_wallets_launch_never_waits_on_a_probe() {
 fn a_probe_out_holds_up_no_device_prompt_or_new_device_lock() {
     let store = FakeStore::new();
     let (demo, wallet, mnemonic) = protected(&store);
-    let _held = relaunch_held(&demo, &store);
-    let answer = promptly("the probe", || {
-        demo.ok("device_unlock_pin_probe", json!({}))
-    });
+    let held = relaunch_held(&demo, &store);
+    let answer = promptly(&demo, &held, "device_unlock_pin_probe", json!({})).unwrap();
     assert_eq!(answer["pinUnknown"], true, "{answer}");
     eventually(|| store.probe_held());
     let still_held = |what: &str| assert!(store.probe_held(), "the probe was released by {what}");
-    let status = promptly("the status", || demo.ok("device_unlock_status", json!({})));
+    let status = promptly(&demo, &held, "device_unlock_status", json!({})).unwrap();
     assert_eq!(status["protected"], true, "{status}");
     still_held("the status");
     assert_eq!(
-        promptly("the device prompt", || unlock_device(&demo)).unwrap()["state"],
+        promptly(&demo, &held, "unlock_with_device", by_prompt()).unwrap()["state"],
         "unlocked"
     );
     demo.ok("lock", json!({}));
     assert_eq!(
-        promptly("the device prompt again", || unlock_device(&demo)).unwrap()["state"],
+        promptly(&demo, &held, "unlock_with_device", by_prompt()).unwrap()["state"],
         "unlocked"
     );
     demo.ok("lock", json!({}));
     still_held("the device prompts");
-    let recovered = promptly("a recovery onto a new device lock", || {
-        demo.ok(
-            "recover_with_device",
-            json!({ "walletId": wallet, "mnemonic": mnemonic, "bip39Passphrase": "", "prompt": prompt() }),
-        )
-    });
+    let recovered = promptly(
+        &demo,
+        &held,
+        "recover_with_device",
+        json!({ "walletId": wallet, "mnemonic": mnemonic, "bip39Passphrase": "", "prompt": prompt() }),
+    )
+    .unwrap();
     assert!(recovered.is_object(), "{recovered}");
     still_held("the recovery");
     assert_eq!(
@@ -1172,13 +1471,11 @@ fn a_probe_out_holds_up_no_device_prompt_or_new_device_lock() {
 
     let store = FakeStore::new();
     let (demo, _, _) = biometric(&store);
-    let _held = relaunch_held(&demo, &store);
-    promptly("the probe", || {
-        demo.ok("device_unlock_pin_probe", json!({}))
-    });
+    let held = relaunch_held(&demo, &store);
+    promptly(&demo, &held, "device_unlock_pin_probe", json!({})).unwrap();
     eventually(|| store.probe_held());
     assert_eq!(
-        promptly("the biometric prompt", || unlock_biometric(&demo)).unwrap()["state"],
+        promptly(&demo, &held, "unlock_with_biometrics", by_prompt()).unwrap()["state"],
         "unlocked"
     );
     assert!(

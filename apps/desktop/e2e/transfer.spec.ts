@@ -882,7 +882,7 @@ for (const [route, quote, go, labels] of [
   ["coreToPlatform", "platform-fund-confirm", "platform-fund-go", ["From", "To", "Fees, up to", "Network fee, up to", "Platform fee, up to", "Total, up to"]],
   ["shieldedToCore", "shielded-quote", "shielded-go", ["From", "To", "Fees, about", "Platform fee", "Network fee, about", "Total"]],
   ["shieldedToPlatform", "shielded-quote", "shielded-go", ["From", "To", "Platform fee", "Total"]],
-  ["platformToShielded", "platform-shield-quote", "platform-shield-go", ["From", "To", "Platform fee, about", "Total, about"]],
+  ["platformToShielded", "platform-shield-quote", "platform-shield-go", ["From", "To", "Platform fee, up to", "Total, up to"]],
   ["platformToCore", "platform-move-quote", "platform-move-go", ["From", "To", "Fees, about", "Platform fee, about", "Network fee, about", "Total, up to"]],
 ] as const) {
   for (const max of route === "platformToCore" ? [false] : [false, true]) {

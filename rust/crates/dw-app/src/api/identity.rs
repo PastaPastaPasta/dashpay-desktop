@@ -45,7 +45,7 @@ use self::registration::{
 };
 use self::send_route::{SendRouteQuote, SendRouteSource, SendRouteView};
 use self::shielded::{
-    FundAmount, MixedShieldQuote, ShieldOutcome, ShieldPayee, ShieldQuote, ShieldedActivity,
+    FundAmount, MixedShieldQuote, MovePurposeName, ShieldOutcome, ShieldPayee, ShieldQuote, ShieldedActivity,
     ShieldedAddress,
     ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind,
     ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, StuckShieldFunding,
@@ -862,6 +862,8 @@ commands! {
     /// Moves `amount` of the Platform addresses' credits to `to` (the
     /// quote's: one of the wallet's Core receiving addresses) under `grant`.
     /// `exit_of`: the quote's, the held record this move is the exit of.
+    /// `purpose`: what is not said is a payment, refused while the sync is not
+    /// running (`platform.sync_not_ready`) before `grant` is used.
     #[facade("DashPay::move_to_core")]
     fn platform_move_to_core(
         state,
@@ -871,9 +873,14 @@ commands! {
         exit_of: Option<String>,
         grant: String,
         progress_id: Option<u32>,
+        purpose: Option<MovePurposeName>,
     ) -> MoveToCoreOutcome {
         let dashpay = state.dashpay(&wallet_id).await?;
-        Ok(dashpay.move_to_core(amount.into(), to, exit_of, grant, progress_id).await?.into())
+        let purpose = MovePurposeName::of(purpose);
+        Ok(dashpay
+            .move_to_core(amount.into(), to, exit_of, grant, progress_id, purpose)
+            .await?
+            .into())
     }
 
     /// Pay ▸ a two-step payment of `amount_duffs` from the Shielded or
@@ -905,6 +912,7 @@ commands! {
     /// quote's caps). Refused when step 1 would now take more than
     /// `step1_credits`, or while another two-step payment is unfinished.
     #[facade(
+        "NetworkSession::payment_sync",
         "NetworkSession::route_refuse_off",
         "NetworkSession::route_records",
         "NetworkSession::route_views",
@@ -1381,7 +1389,7 @@ commands! {
         let dashpay = state.dashpay(&wallet_id).await?;
         let credits = shielded::parse_credits(&credits)?;
         Ok(dashpay
-            .shielded_send(to, credits, memo, grant, dw_engine::platform::ShieldedSendOptions { confirm_unrecorded, tip: tip.map(Into::into) })
+            .shielded_send(to, credits, memo, grant, dw_engine::platform::ShieldedSendOptions { confirm_unrecorded, tip: tip.map(Into::into), invoice: None })
             .await?
             .into())
     }
@@ -1401,6 +1409,8 @@ commands! {
     }
 
     /// Shielded → Core: withdraws `credits` to `to` under `grant`.
+    /// `purpose`: what is not said is a payment, refused while the sync is not
+    /// running (`platform.sync_not_ready`) before `grant` is used.
     #[facade("DashPay::unshield_to_core")]
     fn unshield_to_core(
         state,
@@ -1410,11 +1420,13 @@ commands! {
         grant: String,
         confirm_unrecorded: bool,
         progress_id: Option<u32>,
+        purpose: Option<MovePurposeName>,
     ) -> ShieldedSpendOutcome {
         let dashpay = state.dashpay(&wallet_id).await?;
         let credits = shielded::parse_credits(&credits)?;
+        let purpose = MovePurposeName::of(purpose);
         Ok(dashpay
-            .unshield_to_core(credits, to, grant, confirm_unrecorded, progress_id)
+            .unshield_to_core(credits, to, grant, confirm_unrecorded, purpose, progress_id)
             .await?
             .into())
     }
@@ -1487,6 +1499,9 @@ commands! {
     /// Shielded → the wallet's own Dash wallet or Platform address: moves
     /// `credits` as quoted, in one or more transitions, under `grant`.
     /// `purchase`: the gift card payment a move to the Dash wallet is for.
+    /// `purpose` of any other: what is not said is a payment, refused while
+    /// the sync is not running (`platform.sync_not_ready`) before `grant` is
+    /// used, as a gift card's is.
     #[facade("DashPay::shielded_move")]
     fn shielded_move(
         state,
@@ -1497,9 +1512,11 @@ commands! {
         confirm_unrecorded: bool,
         progress_id: Option<u32>,
         purchase: Option<PurchaseIntent>,
+        purpose: Option<MovePurposeName>,
     ) -> ShieldedMoveOutcome {
         let dashpay = state.dashpay(&wallet_id).await?;
         let credits = shielded::parse_credits(&credits)?;
+        let what = MovePurposeName::what(purpose, purchase);
         Ok(dashpay
             .shielded_move(
                 to.into(),
@@ -1507,7 +1524,7 @@ commands! {
                 grant,
                 confirm_unrecorded,
                 progress_id,
-                purchase.map(Into::into),
+                what,
             )
             .await?
             .into())

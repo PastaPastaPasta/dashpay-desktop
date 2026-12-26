@@ -4,15 +4,15 @@
 // with their quotes and grants, and the activity rows. A scenario switches the network off
 // (`active`), makes the next spend end unknown or refused, or the pool too small to withdraw from.
 
-import type { AppError, OutPoint, PurchaseIntent, PurchaseMove, TopUpIntent, UnshieldToPlatformOutcome, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, PendingShield, ShieldedActivity, ShieldedSyncInfo, ShieldedAccount, ShieldedAddress, ShieldedScanProgress, ShieldedPendingReason, ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus, UnrecordedSpend, UnresolvedSpend, HeldSpend, ShieldOutcome, ShieldPayee, FundAmount, ShieldQuote, MixedShieldQuote, Utxo, ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind } from "../api/generated/types";
+import type { AppError, MovePurposeName, OutPoint, PurchaseIntent, PurchaseMove, TopUpIntent, UnshieldToPlatformOutcome, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, PendingShield, ShieldedActivity, ShieldedSyncInfo, ShieldedAccount, ShieldedAddress, ShieldedScanProgress, ShieldedPendingReason, ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus, UnrecordedSpend, UnresolvedSpend, HeldSpend, ShieldOutcome, ShieldPayee, FundAmount, ShieldQuote, MixedShieldQuote, Utxo, ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind } from "../api/generated/types";
 import { SHIELDED_CODES, withoutPrivateDetails } from "../api/pending";
 import { EXP, experimentalOverride } from "../settings/experimental";
 import { coinJoinAccount, DRAIN_STEP, isCoinJoinCoin, mixerBusy, SHIELD_LOCK_INPUTS, SWEEP_MAX_INPUTS } from "./coinjoin";
-import { checkGrant, HANDLERS, useGrant, wallet, type Ctx } from "./handlers";
+import { checkGrant, HANDLERS, refuseUnsynced, useGrant, wallet, type Ctx } from "./handlers";
 import { shieldedSeam } from "./shieldedSeam";
 import { nextRowAt, type PlatformWorld } from "./pending";
 import type { FixtureWallet, World } from "./scenarios";
-import { isAssetLockSpendable, moveCoreBalance } from "./send";
+import { isAssetLockSpendable, moveCoreBalance, onCoinJoinAccount } from "./send";
 import { arriveLater } from "./incoming";
 import { FIXTURE_NOW } from "./wallet";
 
@@ -64,6 +64,8 @@ export interface ShieldedWorld {
   lastPassFailed?: boolean;
   /** The quote of a registration paid from Shielded fails. */
   quoteFails?: boolean;
+  /** It never answers, as while a pass holds the store. */
+  quoteHangs?: boolean;
   /** `shielded_sync_info` fails (the status bar's read of it). */
   syncInfoFails?: boolean;
   /** When the last completed pass ended (Unix seconds); 20 s before the fixture's now if unset. */
@@ -83,6 +85,8 @@ export interface ShieldedWorld {
   pendingShields: PendingShield[];
   activity: ShieldedActivity[];
   next: SpendResult;
+  /** The next gift card's Shielded payment goes out and its record can't be read. */
+  recordLost?: boolean;
   /** Spends whose result is not confirmed (`pending`): the library re-sends them itself. */
   unresolved: UnresolvedSpend[];
   /** Spends of unknown result whose record was lost (DEC-1057). */
@@ -104,6 +108,8 @@ export interface ShieldedWorld {
   proofDue?: Record<string, number>;
   /** The pool has too few notes to withdraw from (`shielded.pool_too_small`). */
   poolTooSmall: boolean;
+  /** How many of the next reads of the Dash moved for a gift card order fail. */
+  purchasesUnread?: number;
   /** A hooked unshield refused for the pool's note floor whose signed spend and notes stay held. */
   poolTooSmallHeld?: boolean;
   /** The pool's proved note count a registration's readiness reads (C-funding F16); unset: 120
@@ -298,6 +304,8 @@ function shieldQuote(ctx: Ctx, walletId: string, duffs: number): ShieldQuote {
   const w = wallet(ctx.world, walletId);
   const available = w.coins.filter(isAssetLockSpendable).reduce((n, c) => n + c.amount, 0);
   if (total > available) raise(SHIELDED_CODES.fundingInsufficient, "insufficient funds", { kind: "duffs", needed: total, available });
+  // `held_funding_coins`: one held coin of the funding accounts refuses it, though the others would do.
+  if (w.coins.some((c) => !onCoinJoinAccount(ctx.world, c) && (c.userLocked || c.reserved) && c.excluded === null)) raise(SHIELDED_CODES.coinsLocked, "coins locked");
   const inputs = lockInputs(w, total);
   if (inputs > SHIELD_LOCK_INPUTS) raise(SHIELDED_CODES.tooManyInputs, "too many inputs", { kind: "number", value: inputs });
   return { duffs, feeDuffs: LOCK_FEE_DUFFS, totalDuffs: total, poolFeeCredits: String(POOL_FEE_CREDITS), credits: String(BigInt(duffs) * CREDITS_PER_DUFF - POOL_FEE_CREDITS), grant: { maxDuffs: total, maxCredits: "0" }, max: null };
@@ -1059,12 +1067,13 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     const rest = kind === "send" ? 0n : wholeAcross(sources, flat, Number.MAX_SAFE_INTEGER, min, cap).credits - whole.credits;
     return { one: String(one.credits), oneEvery: one.every, whole: String(whole.credits), wholeEvery: whole.every, rest: String(rest), spendable: ledgerBalance(s) };
   },
-  shielded_move: ({ walletId, to, credits, grant, confirmUnrecorded, progressId, purchase }: { walletId: string; to: ShieldedMoveTo; credits: string; grant: string; confirmUnrecorded: boolean; progressId: number | null; purchase?: PurchaseIntent | null }, ctx: Ctx): ShieldedMoveOutcome => {
+  shielded_move: ({ walletId, to, credits, grant, confirmUnrecorded, progressId, purchase, purpose }: { walletId: string; to: ShieldedMoveTo; credits: string; grant: string; confirmUnrecorded: boolean; progressId: number | null; purchase?: PurchaseIntent | null; purpose?: MovePurposeName | null }, ctx: Ctx): ShieldedMoveOutcome => {
+    if (to === "core") refuseUnsynced(ctx.world, purchase ? "payment" : purpose);
     refuseSpendsOff(ctx, walletId, "shielded_move");
     const rows = ctx.world.pending.shielded!.activity.length;
     const { quote, steps } = moveQuote(ctx, walletId, to, credits, "shielded_move");
     if (!steps) {
-      const args = { walletId, credits, to: null, grant, confirmUnrecorded, progressId };
+      const args = { walletId, credits, to: null, grant, confirmUnrecorded, progressId, purpose };
       const o = (to === "core" ? SHIELDED_HANDLERS.unshield_to_core : SHIELDED_HANDLERS.unshield_to_platform)(args as never, ctx) as ShieldedSpendOutcome & { record?: string | null };
       linkPurchase(ctx.world.pending.shielded!, purchase, rows);
       const done = o.state === "done";
@@ -1091,6 +1100,10 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
   },
   purchase_moves: ({ walletId, provider, order }: { walletId: string; provider: string; order: string }, ctx: Ctx): PurchaseMove[] => {
     const s = shieldedOf(ctx, walletId, "purchase_moves");
+    if (s.purchasesUnread) {
+      s.purchasesUnread--;
+      raise("storage", "the wallet's records could not be read");
+    }
     return (s.purchases ?? [])
       .filter((p) => p.provider === provider && p.order === order && s.activity.some((a) => a.id === p.activity && a.status !== "failed"))
       .map((p) => ({ duffs: p.duffs, brings: p.brings, arriving: !p.arrived }));
@@ -1248,7 +1261,8 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     refuseSpendsOff(ctx, walletId, "unshield_quote");
     return spendQuote(ctx, walletId, credits, true, "unshield_quote", WITHDRAWAL_DOCUMENT_FEE_CREDITS);
   },
-  unshield_to_core: ({ walletId, credits, to: payTo, grant, confirmUnrecorded }: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean }, ctx: Ctx): ShieldedSpendOutcome => {
+  unshield_to_core: ({ walletId, credits, to: payTo, grant, confirmUnrecorded, purpose }: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; purpose?: MovePurposeName | null }, ctx: Ctx): ShieldedSpendOutcome => {
+    refuseUnsynced(ctx.world, purpose);
     refuseSpendsOff(ctx, walletId, "unshield_to_core");
     gateUnrecorded(ctx, walletId, "unshield_to_core", confirmUnrecorded);
     const q = spendQuote(ctx, walletId, credits, true, "unshield_to_core", WITHDRAWAL_DOCUMENT_FEE_CREDITS);

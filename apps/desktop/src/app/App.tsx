@@ -524,7 +524,7 @@ function Shell() {
   const addWallet = useUi((s) => s.onboarding);
   const wiping = useUi((s) => s.wiping);
   const startOver = useUi((s) => s.startOver);
-  // Either sheet that starts on the lock screen.
+  // Either sheet that starts on the lock screen and stays over the open wallet.
   const forgot = useUi((s) => s.forgotPassphrase || s.startOver);
   const secretShown = useCapturesOff();
   // The first-run notice stays up until it is dismissed; the save that keeps it dismissed may
@@ -657,7 +657,8 @@ function Shell() {
     return () => window.clearTimeout(t);
   }, [openingAt]);
   useEffect(() => {
-    if (noWallet) ui.set({ onboarding: true });
+    // Onboarding takes the place of a start over that left no wallet: nothing is left to say after it.
+    if (noWallet) ui.set({ onboarding: true, startOver: false });
     else if (locked && addWallet) ui.set({ onboarding: false });
   }, [noWallet, locked, addWallet]);
   // A first run's Welcome action goes on only at Welcome: a network that has a wallet drops it.

@@ -172,7 +172,6 @@ export const errors = {
   name: {
     invalid: "This username is not valid.",
     taken: "Username taken. Choose another one.",
-    contest_open: "The network is already voting on this username, and it can no longer be joined.",
     locked: "This username is blocked. Choose another one.",
     unavailable_for_invite: "This invitation can't pay for this username.",
   },
@@ -303,6 +302,7 @@ export const errors = {
     unavailable: "{provider} isn't available right now. Try again later.",
     declined: "{provider} declined the request. Check the details and try again.",
     /** `said`: the company's own words, in the language it wrote them in, such as "Out of stock". */
+    // In every language the marks around {said} are “ and ” (in Arabic, from the right, ” and “), as around an app's name in `dashpay.connect.app.claim`.
     declinedSaying: "{provider} declined the request. The company says: “{said}”",
     unreadable: "{provider} gave an answer DashPay Desktop can't read. Try again later.",
     signIn: "Sign in to {provider} again.",
@@ -413,7 +413,7 @@ export const errors = {
     mainnetAndTestnet: "WalletConnect is available on mainnet and testnet only.",
     enableFirst: "Turn on WalletConnect in Settings first.",
     unlock: "Unlock the wallet to use WalletConnect.",
-    watchOnly: "A watch-only wallet can't connect to apps. Choose a wallet with a recovery phrase.",
+    watchOnly: "This wallet is watch-only. Add its file, keys or recovery phrase to connect it to apps.",
     reconnect: "This app's connection has no wallet any more. Connect it again.",
     unavailable: "WalletConnect isn't available right now.",
     notDisconnected: "The app could not be disconnected, because the change could not be saved.",

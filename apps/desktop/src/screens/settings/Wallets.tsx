@@ -5,7 +5,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
-import { keys, settledBalance, useBackend, useBalance, useIncomingTransfers, useKnownBackups, usePoolBalances, useQrMatrix, useRestored, useWallets } from "../../api/queries";
+import { keys, settledBalance, useBackend, useBalance, useIncomingTransfers, usePoolBalances, useQrMatrix, useRestored, useStayingBackups, useWallets } from "../../api/queries";
 import { downloadFailureText, importAfterQuestion } from "../../app/downloadAnswer";
 import { phraseNotBackedUp, usePhraseBackups } from "../../app/phraseBackup";
 import { ui, useUi } from "../../app/ui";
@@ -40,7 +40,7 @@ export function WalletsTab({ network }: { network: NetworkInfo }) {
   const wallets = useWallets();
   useEffect(() => void model.load(), [model, wallets.dataUpdatedAt]);
   const [sheet, setSheet] = useState<WalletSheet>(null);
-  const backups = useKnownBackups();
+  const backups = useStayingBackups();
   const restoreOnly = useRestored().data === true;
   const [notice, setNotice] = useState<string | null>(null);
   const refresh = () => void client.invalidateQueries({ queryKey: keys.wallets });

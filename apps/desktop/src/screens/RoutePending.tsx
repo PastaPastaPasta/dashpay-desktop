@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo, SendRouteView } from "../api/generated/types";
 import { isAppError } from "../api/backend";
-import { keys, useBackend, useLockStatus, useSendRoutes } from "../api/queries";
+import { keys, useBackend, useKeyless, useLockStatus, useSendRoutes } from "../api/queries";
 import { device } from "../app/device";
 import { useCompact } from "../app/layout";
 import { AddressLine } from "../components/AddressLine";
@@ -17,9 +17,10 @@ import type { RowDecor } from "../components/history";
 import { QuestionSheet, Sheet } from "../components/sheet";
 import type { ActivityRow } from "../history/sourceRows";
 import { t, useT } from "../i18n";
+import { usePaymentSync } from "../api/queries";
 import { useModel } from "../onboarding/model";
 import { routeAttention, routeIdOf, routeLateAt, routeNeedsUser, type RouteAttention } from "../transfer/routePending";
-import { autoRefusalText, finishCap, routeErrorText, routeOpen, routeText, sendRouteFor, type SendRouteFlow } from "./pay/sendRouteFlow";
+import { autoRefusalText, finishCap, routeErrorText, routeOpen, routeText, routeWaitsForSync, sendRouteFor, type SendRouteFlow } from "./pay/sendRouteFlow";
 import { useFormats } from "./ShieldedSheet";
 import { GrantSheet } from "./tools/common";
 import type { ReactNode } from "react";
@@ -104,6 +105,7 @@ export function RouteFinishPart({ walletId, network, onFinishing }: { walletId: 
   const client = useQueryClient();
   const { flow, routes, now, refused } = useRoutes(walletId);
   const fmt = useFormats(network);
+  const keyless = useKeyless(walletId);
   const waiting = (routes ?? []).filter((v) => routeNeedsUser(v, now, refused(v)));
   if (waiting.length === 0) return null;
   return (
@@ -120,7 +122,8 @@ export function RouteFinishPart({ walletId, network, onFinishing }: { walletId: 
             variant="tintedBlue"
             size="small"
             data-testid="route-finish"
-            disabled={flow.busy !== null}
+            disabled={flow.busy !== null || keyless}
+            why={keyless ? tr("home.keysFirst") : null}
             onClick={() => {
               onFinishing();
               // This row is not the flow's review: its PIN step says what the row does.
@@ -174,6 +177,7 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
   const client = useQueryClient();
   const fmt = useFormats(network);
   const [asking, setAsking] = useState(false);
+  const keyless = useKeyless(walletId);
   const encrypted = useLockStatus().data?.encrypted !== false;
   const format = { credits: fmt.credits, duffs: fmt.duffs, chain: fmt.shown.chain, unit: fmt.shown.amountUnit };
   // A refusal of this payment's last call, or of the engine's own step 2; a stale one beside a sent
@@ -181,11 +185,16 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
   const attention = routeAttention(v, useBackend().now().getTime(), flow.error?.call === "finish" && flow.error.id === v.id && isAppError(flow.error.error) ? flow.error.error.code : null);
   const own = flow.error?.id === v.id && (routeOpen(v) || attention !== null) ? routeErrorText(flow.error.error, flow.error.call, format) : null;
   const refusal = own ?? (v.state.kind === "sent" && attention !== null && v.auto.kind === "refused" ? routeErrorText(v.auto.error, "finish", format) : autoRefusalText(v, format));
+  const syncOff = usePaymentSync(walletId, routeWaitsForSync(v)).data === "stopped";
+  // It may have been paid since the last read, and "Not paid yet" is not said of that.
+  useEffect(() => {
+    if (syncOff) void client.invalidateQueries({ queryKey: keys.sendRoutes(walletId) });
+  }, [syncOff, client, walletId]);
   // On its way: no words but Pending. Otherwise what is known of the money.
   // One waiting on the user (a device unlock did not send it) says so instead.
-  const onItsWay = routeOpen(v) && refusal === null && !(v.state.kind === "ready" && v.arrivedDuffs < v.amountDuffs) && v.auto.kind !== "awaitingPassphrase";
+  const onItsWay = routeOpen(v) && refusal === null && !(v.state.kind === "ready" && v.arrivedDuffs < v.amountDuffs) && v.auto.kind !== "awaitingPassphrase" && !syncOff;
   // A refusal after step 2's send was bound says what is known itself: never "Sent" beside it.
-  const text = onItsWay || (v.state.kind === "sent" && refusal !== null) ? null : routeText(v, fmt.duffs, encrypted);
+  const text = onItsWay || (v.state.kind === "sent" && refusal !== null) ? null : routeText(v, fmt.duffs, encrypted, syncOff);
   const after = () => void client.invalidateQueries({ queryKey: keys.sendRoutes(walletId) });
   // A refusal stays (Home's line keeps saying it) until the next call on the payment.
   const close = () => {
@@ -246,7 +255,7 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
           </DashButton>
         )}
         {v.state.kind === "ready" && v.auto.kind !== "armed" && (
-          <DashButton variant="filledBlue" size="large" data-testid="route-sheet-finish" arm disabled={flow.busy !== null} onClick={() => void flow.finish(v).then(after)}>
+          <DashButton variant="filledBlue" size="large" data-testid="route-sheet-finish" arm disabled={flow.busy !== null || keyless} why={keyless ? tr("home.keysFirst") : null} onClick={() => void flow.finish(v).then(after)}>
             {flow.busy === "finish" ? tr("pay.route.card.finishing") : tr("pay.route.card.finish")}
           </DashButton>
         )}

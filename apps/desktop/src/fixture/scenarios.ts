@@ -8,7 +8,7 @@ import type { PhoneWorld } from "./phone";
 import type { MarketplaceWorld } from "./marketplace";
 import { heldTokens, TOKEN, type TokenWorld } from "./tokens";
 import type { Bip70Failure, CtxInvoiceProblem } from "../api/generated/types";
-import type { AppError, AuthGrant, CardsRelayRefund, ChosenNetwork, ContestStatus, DashPayStatus, DexOrder, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxNote, TxRow, TxTypeName, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
+import type { AppError, AuthGrant, PaymentSyncName, CardsRelayRefund, ChosenNetwork, ContestStatus, DashPayStatus, DexOrder, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxNote, TxRow, TxTypeName, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
 import type { NotPrivateData, StoreRefusedData, StoreRestoreData } from "../api/storeOpen";
 import type { DisconnectFixtureOutcome, FixtureConnect } from "./connect";
 import type { EngineSignSheet, FixtureSign } from "./sign";
@@ -67,8 +67,12 @@ export const AVATAR_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQ
 
 /** What the fixture's engine knows. Handlers mutate it, like the engine's own state. */
 export interface World {
+  /** A change of what opens the wallet fails, and may be in force all the same (`vault.change_unclear`). */
+  changeUnclear?: boolean;
   /** Moves between the wallet's own balances whose arrival a test holds back (fixture/incoming.ts). */
   incoming?: import("./incoming").IncomingWorld;
+  /** Whether a payment that waits for Dash on its way can start (`paymentSync=`); ready when unset, `unread`: it can't be asked. */
+  paymentSync?: PaymentSyncName | "unread";
   dexSellProvider?: DexProvider;
   /** The share of the value sent that a swap pays out (0.994 when unset). */
   dexPayoutShare?: number;
@@ -139,6 +143,8 @@ export interface World {
   phone?: PhoneWorld;
   /** The recovery phrase of each wallet whose secrets the vault holds (U-02). */
   phrases: Record<string, string>;
+  /** Those of wallets left without keys by a start over: typed again, each gives its own wallet its keys back. */
+  sealedPhrases?: Record<string, string>;
   /** Each wallet's recovery-phrase backup (dw-app's phrase-backup.json); a wallet not here has none yet. */
   phraseBackups?: Record<string, "verified" | "pending">;
   /** The backups as they are on the disk, while it did not take all of them (`phone.recordFull`): what a restart reads. */
@@ -269,6 +275,8 @@ export interface World {
   swapOrders?: Record<string, DexOrder[]>;
   /** CardsRelay's order read asks more than the card may cost (giftCards.ts); unset: it doesn't. */
   cardsrelayPriceChanged?: boolean;
+  /** A CardsRelay order asks for another amount from this read on: the page's, or the engine's at Send. */
+  cardsrelayRepriceAt?: "details" | "pay";
   /** CardsRelay's listings now save this much less, in basis points, than when Stores read them (giftCards.ts). */
   cardsrelayDearerBps?: number;
   /** Why CTX's order read gives no payable invoice (giftCards.ts); unset: it gives one. */
@@ -308,6 +316,8 @@ export interface World {
   /** Directory merchants read with no physical place, by id (explore.ts): a refresh that drops a
    * merchant's last place. */
   explorePlaceless?: string[];
+  /** The most merchants a page of the directory holds (explore.ts), to put one on a later page. */
+  explorePageSize?: number;
   /** The directory as an earlier run downloaded it, published at this time (ms): Stores opens on it
    * while this run's check installs the newer one (explore.ts). */
   exploreDownloadedAt?: number;
@@ -3154,5 +3164,8 @@ export function isScenario(s: string): s is ScenarioName {
 }
 
 export function buildWorld(name: ScenarioName, theme: ThemeName | null = null): World {
-  return SCENARIOS[name](theme);
+  const world = SCENARIOS[name](theme);
+  // Nothing was ever backed up where there never was a wallet.
+  if (world.wallets.length === 0) world.settings.backups = [];
+  return world;
 }

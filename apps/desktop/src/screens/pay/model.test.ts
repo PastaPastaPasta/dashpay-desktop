@@ -34,6 +34,7 @@ import {
   DEFAULT_ADVANCED,
   feeMode,
   keepsPromise,
+  receivesChanged,
   MIXED_INPUT_WARNING,
   MIXED_LEFT_OVER_WARNING,
   mixedSendNotes,
@@ -42,6 +43,7 @@ import {
   outpointOf,
   recipientOf,
   selectAllCoins,
+  notShieldable,
   mixedFeeText,
   sendErrorText,
   settleNotSent,
@@ -598,6 +600,15 @@ describe("the confirm sheet's promise (U-03 D2)", () => {
     expect(keepsPromise(confirmed, summary({ outputs: [{ ...outputs[0], isMine: true }, outputs[1]], totalDebit: 50_000_226 }))).toBe(false);
   });
 
+  it("#2870 a refused approval sends a payment less its fee back to its review, and no other", () => {
+    const less = confirmedOf({ ...recipient, subtractFeeFromAmount: true }, estimate, { kind: "auto" });
+    const refused = err("send.grant_invalid");
+    expect(receivesChanged(refused, less)).toBe(true);
+    expect(receivesChanged(refused, confirmedOf(recipient, estimate, { kind: "auto" }, [{ ...recipient, subtractFeeFromAmount: true }]))).toBe(true);
+    expect(receivesChanged(refused, confirmed)).toBe(false);
+    expect(receivesChanged(err("send.vault_locked"), less)).toBe(false);
+  });
+
   it("fails when the payee, the amount or the debit differ", () => {
     const outputs = summary().outputs;
     expect(keepsPromise(confirmed, summary({ outputs: [{ ...outputs[0], address: "yOther" }, outputs[1]] }))).toBe(false);
@@ -832,6 +843,21 @@ describe("Choose coins' Select all", () => {
     expect(selectAllCoins([...mixed, ...plain], [])).toEqual({ none: false, next: [key(0), key(1)] });
     // One ticked on its own stays.
     expect(selectAllCoins([...mixed, ...plain], [key(11)])).toEqual({ none: false, next: [key(11), key(0), key(1)] });
+  });
+
+  it("leaves out what else is on the CoinJoin account: the payment refuses it", () => {
+    expect(selectAllCoins([coin(5, { coinjoinAccount: true }), ...plain], [])).toEqual({ none: false, next: [key(0), key(1)] });
+  });
+
+  it("for a Shielded address takes only what its lock takes", () => {
+    const change = coin(6, { assetLockSpendable: false, confirmations: 0 });
+    const lockable = plain.map((u) => ({ ...u, assetLockSpendable: true }));
+    expect(selectAllCoins([change, ...lockable], [])).toEqual({ none: false, next: [key(6), key(0), key(1)] });
+    expect(selectAllCoins([change, ...lockable], [], notShieldable)).toEqual({ none: false, next: [key(0), key(1)] });
+    // One ticked before that isn't taken goes: what is left can pay. A hidden one isn't touched.
+    expect(selectAllCoins([change, ...lockable], [key(6)], notShieldable)).toEqual({ none: false, next: [key(0), key(1)] });
+    expect(selectAllCoins(lockable, [key(6)], notShieldable)).toEqual({ none: false, next: [key(6), key(0), key(1)] });
+    expect(selectAllCoins([change, ...lockable], [key(6), key(0), key(1)], notShieldable)).toEqual({ none: true, next: [] });
   });
 
   it("clears every visible coin once it has nothing left to take, and no hidden one", () => {

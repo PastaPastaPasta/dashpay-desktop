@@ -21,7 +21,7 @@ import { ui } from "../../app/ui";
 import { useBackend } from "../../api/queries";
 import { showToast } from "../../components/toast";
 import type { Recipient } from "../../api/generated/types";
-import { isContact, type PayFunding, type PayRecipient } from "./model";
+import { isContact, type DirectPayment, type PayFunding, type PayRecipient } from "./model";
 import type { RequestFacts } from "./paymentRequest";
 
 export interface DraftSpec {
@@ -53,12 +53,14 @@ export interface DraftApi {
   paymentRequest?: RequestFacts;
   /** What else a sent payment says (the merchant's answer to a payment request), by its prepared
    * handle, once `broadcast` returned. */
-  sentNote?: (prepared: number) => string | undefined;
+  sentNote?: (prepared: number) => { note: string; memo?: string } | undefined;
   /** Writes `spec` into the draft and estimates it. */
   estimate(spec: DraftSpec): Promise<TxEstimate>;
   /** What `estimate` (this draft's, of `spec`) counted on from another balance, to be moved before the
    * payment is signed (a gift card paid with the Shielded balance); `null`: the Dash wallet pays alone. */
   funding?(estimate: TxEstimate, spec: DraftSpec): PayFunding | null;
+  /** How this draft's payment, estimated as `estimate`, is sent where no transaction is signed here. */
+  direct?(estimate: TxEstimate): DirectPayment | null;
   /** What pays `estimate`, in words, where the payment chose its balance (payFunds.ts); else the coins say it. */
   paidFrom?(estimate: TxEstimate): string;
   /** Holds the payment to exactly `coins`; `null` gives it any again. */

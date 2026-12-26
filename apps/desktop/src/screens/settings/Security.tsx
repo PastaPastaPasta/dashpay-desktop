@@ -10,14 +10,14 @@ import type { DeviceUnlockStatus, LockStatus, NetworkInfo } from "../../api/gene
 import type { Chain } from "../../format/amount";
 import { chainOf } from "../../format/display";
 import { hasCode } from "../../api/backend";
-import { keys, useBackend, useBackupDirectory, useKnownBackups, useLockStatus, useQuickUnlockProvider, useWallets } from "../../api/queries";
+import { keys, useBackend, useBackupDirectory, useStayingBackups, useLockStatus, useQuickUnlockProvider, useWallets } from "../../api/queries";
 import { device } from "../../app/device";
 import { CaptureGuard, navigate, ui } from "../../app/ui";
 import { biometricIcon, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { unlockMethod, useDeviceProtected, useDeviceUnlock, usePhraseOnly, usePinOffer, usePinRecheck, useUnlockMethodName } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { ActionOnPhone, ChoiceOnPhone, SwitchRow } from "../../components/adaptive";
-import { NewPassphraseForm, PassphrasePrompt, PinGone } from "../../components/passphrase";
+import { ChangeUnclear, NewPassphraseForm, PassphrasePrompt, PinGone } from "../../components/passphrase";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
 import { type Unfinished, UnfinishedSwaps, useUnfinishedSwaps } from "../../dex/unfinished";
@@ -191,7 +191,7 @@ export function SecurityTab({ walletId = null, network }: { walletId?: string | 
   const t = useT();
   const queryClient = useQueryClient();
   const lock = useLockStatus();
-  const backups = useKnownBackups();
+  const backups = useStayingBackups();
   const earlierBackups = backups ? backups.length > 0 : null;
   const { prefs, save, problem } = useSavePrefs();
   const [sheet, setSheet] = useState<SecuritySheet>(() => (wipeAcrossLock ? "wipe" : null));
@@ -256,7 +256,7 @@ export function SecurityTab({ walletId = null, network }: { walletId?: string | 
             <ActionOnPhone icon="key" variant="filledBlue" data-testid="settings-backup-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: walletId, recoveryBackup: true })}>
               {t("settings.security.backUpPhrase")}
             </ActionOnPhone>
-          ) : (
+          ) : status?.walletsWithSecrets.length === 0 ? null : (
             <ActionOnPhone icon="key" variant="tintedBlue" data-testid="settings-security-recovery-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: null, recoveryBackup: false })}>
               {t("settings.security.showPhrase")}
             </ActionOnPhone>
@@ -624,6 +624,8 @@ function EncryptSheet({ onClose }: { onClose: (done: boolean) => void }) {
         <p className="sheet-text" role="status">
           {t("settings.security.encrypting")}
         </p>
+      ) : model.step === "unclear" ? (
+        <ChangeUnclear testId="settings-encrypt" text={model.error ?? ""} />
       ) : (
         <NewPassphraseForm
           testId="settings-encrypt"
@@ -672,6 +674,12 @@ function ChangePassphraseSheet({ device, onClose }: { device: boolean; onClose: 
     return (
       <Sheet title={t("settings.security.addPassphraseTitle")} width="medium" testId="settings-change-sheet" onClose={() => onClose(false)}>
         <PinGone testId="settings-change" closes />
+      </Sheet>
+    );
+  if (model.unclear)
+    return (
+      <Sheet title={t(device ? "settings.security.addPassphraseTitle" : "settings.security.changeTitle")} width="medium" testId="settings-change-sheet" onClose={() => onClose(false)}>
+        <ChangeUnclear testId="settings-change" text={error ?? ""} />
       </Sheet>
     );
   return (
@@ -783,9 +791,9 @@ function WipeSheet({ network, earlier, unfinished, onClose }: { network: Network
           <p className="sheet-warning settings-wipe-warning" role="note">
             {phraseOnly ? t(model.anyClosed || !open || open.some(needsItsKeys) ? "settings.security.wipeKeysOnlyMessage" : "settings.security.wipePhraseOnlyMessage") : SecurityText.wipeMessage}
           </p>
-          {(!phraseOnly || keeps !== false) && (
+          {((!phraseOnly && !device.info.mobile) || keeps !== false) && (
             <p className="field-hint" data-testid="settings-wipe-keeps">
-              {phraseOnly ? t(keeps === null ? "settings.wallets.backupsMayStay" : "settings.security.wipeKeepsEarlier") : SecurityText.wipeKeeps(backupDir.data ?? t("settings.security.backupFolder"))}
+              {keeps === null && (phraseOnly || device.info.mobile) ? t("settings.wallets.backupsMayStay") : phraseOnly ? t("settings.security.wipeKeepsEarlier") : SecurityText.wipeKeeps(backupDir.data ?? t("settings.security.backupFolder"))}
             </p>
           )}
           {copies > 0 && (

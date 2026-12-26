@@ -175,9 +175,17 @@ test("Choose coins searches, selects all visible spendable coins, and sorts by h
   await expect(table.locator("th", { has: page.getByTestId("coin-sort-confirmations") })).toHaveAttribute("aria-sort", "ascending");
 });
 
-test("Select all leaves mixed coins out; one ticked on its own stays, and Select none clears it too", async ({ page }) => {
+test("Select all leaves mixed coins out; one on an ordinary account can be ticked on its own, one on the CoinJoin account can't", async ({ page }) => {
   await page.goto(fixtureUrl("tools-coinjoin", "light"));
   await page.getByTestId("toolbar").waitFor();
+  // As after a restore: one of the three is on an ordinary account.
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const { summary, coins } = f.world.wallets[0];
+    const { txid, vout } = coins.find((c) => c.coinjoinDenominated)!.outpoint;
+    f.world.coinjoin.restoredOutpoints = [`${txid}:${vout}`];
+    f.emit({ kind: "balances", walletId: summary.walletId, network: f.world.launch.network.dirName, balances: summary.balances! });
+  });
   await page.getByTestId("sidebar-pay").click();
   await page.getByTestId("pay-address").fill(PAYEE);
   await page.getByTestId("pay-amount").fill("0.5");
@@ -187,12 +195,16 @@ test("Select all leaves mixed coins out; one ticked on its own stays, and Select
   const table = page.getByTestId("coin-table");
   const mixed = table.locator("tbody tr").filter({ hasText: "Mixing rounds" });
   const button = page.getByTestId("coins-select-all");
-  await expect(mixed).toHaveCount(3);
+  const joined = table.locator("tbody tr").filter({ hasText: "CoinJoin coin" });
+  await expect(mixed).toHaveCount(1);
+  await expect(joined).toHaveCount(2);
+  await expect(joined.locator("input:disabled")).toHaveCount(2);
   await button.click();
   await expect(table.locator("tbody input:checked")).toHaveCount(4);
   await expect(mixed.locator("input:checked")).toHaveCount(0);
   await expect(button).toHaveText("Select none");
-  await mixed.first().locator("input").check();
+  await expect(joined.locator("input:checked")).toHaveCount(0);
+  await mixed.locator("input").check();
   await expect(table.locator("tbody input:checked")).toHaveCount(5);
   await expect(button).toHaveText("Select none");
   await button.click();

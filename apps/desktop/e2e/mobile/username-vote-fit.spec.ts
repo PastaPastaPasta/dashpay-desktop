@@ -68,6 +68,8 @@ for (const [way, { scenario, extra, voted, name }] of Object.entries(WAYS)) {
             await page.getByTestId("registration-source").tap();
             await page.getByTestId("registration-source-sheet").getByTestId(`pay-with-${source}`).tap();
             await expect(page.getByTestId("registration-source-sheet")).toHaveCount(0);
+            // The row scrolls into view as it gets the focus back.
+            await expect(page.getByTestId("registration-source")).toBeFocused();
             await page.locator("main").evaluate((el) => el.scrollTo(0, 0));
           }
           await expect(page.getByTestId("registration-pay")).toBeEnabled();
@@ -115,45 +117,110 @@ for (const way of ["of a new identity", "from the DashPay balance"])
     expect(cut).toEqual([]);
   });
 
-test("a Shielded balance that couldn't be read, then is: nothing moves on the name step or on Confirm, and it can pay", async ({ page }, info) => {
+const shieldedQuoteFails = (page: Page, fails: boolean) => page.evaluate((f) => void (window.__dwFixture!.world.pending.shielded!.quoteFails = f), fails);
+
+/** What a wallet event has the app read again: the Shielded balance's quote among it. */
+const balancesChanged = (page: Page) =>
+  page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "platformAddresses" } } as never);
+  });
+
+/** A voted name typed, the Dash wallet picked for it, as the Shielded balance can't be read. */
+async function namedUnread(page: Page) {
+  await shieldedQuoteFails(page, true);
+  await tab(page, "contacts");
+  await page.getByTestId("join-create").tap();
+  // The Dash wallet's payment is public: a phone asks before it pays from there instead.
+  await expect(page.getByTestId("pay-with-shielded-reason")).toHaveText("Dash Platform did not answer. Try again.");
+  await page.getByTestId("pay-with-core").tap();
+  await page.getByTestId("registration-next").tap();
+  await page.getByTestId("registration-name-field").fill("satoshi-fan");
+}
+
+test("a Shielded balance that couldn't be read, then is: nothing moves on the name step", async ({ page }, info) => {
   await openPhone(page, "dashpay-no-identity-mainnet", "light", "", osOf(info.project.name));
-  const quoteFails = (fails: boolean) => page.evaluate((f) => void (window.__dwFixture!.world.pending.shielded!.quoteFails = f), fails);
-  const readAgain = () =>
-    page.evaluate(async () => {
-      const f = window.__dwFixture!;
-      const asked = () => f.calls.filter((c) => c === "registration_quote").length;
-      const before = asked();
-      f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "platformAddresses" } } as never);
-      while (asked() === before) await new Promise(requestAnimationFrame);
-      await new Promise((done) => setTimeout(done, 300));
-    });
-  const boxes = (testId: string) =>
-    page.getByTestId(testId).evaluate((el) =>
-      [...el.querySelectorAll(".registration-availability, .info-sheet-tip, .registration-vote, .registration-offer, .ph-row, .registration-actions .dash-button")].map((e) => {
+  await namedUnread(page);
+  await expect(page.getByTestId("registration-availability")).toHaveText("Needs a vote (2 weeks). Fee: about 0.25 DASH.");
+  await fontsReady(page);
+  // Every place anything on the step takes from here on, and how each quote from the Shielded balance is answered.
+  await page.evaluate(() => {
+    type Invoke = (cmd: string, args: unknown, options: unknown) => Promise<unknown>;
+    const w = window as unknown as { __TAURI_INTERNALS__: { invoke: Invoke }; __places: string[]; __quotes: string[] };
+    const step = document.querySelector('[data-testid="registration-name"]')!;
+    const note = () => {
+      if (!step.isConnected) return;
+      const drawn = [...step.querySelectorAll("*")].filter((e) => !e.closest(".sr-only") && !e.parentElement!.closest("button"));
+      const places = drawn.map((e) => {
+        const r = e.getBoundingClientRect();
+        return [e.getAttribute("data-testid") ?? e.tagName, r.left, r.top, r.right, r.bottom].map((v) => (typeof v === "number" ? Math.round(v) : v)).join(" ");
+      });
+      if (w.__places.at(-1) !== String(places)) w.__places.push(String(places));
+    };
+    w.__places = [];
+    note();
+    new MutationObserver(note).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+    w.__quotes = [];
+    const { invoke } = w.__TAURI_INTERNALS__;
+    w.__TAURI_INTERNALS__.invoke = async (cmd, args, options) => {
+      const ofShielded = cmd === "registration_quote" && (args as { request: { funding: { kind: string } } }).request.funding.kind === "shielded";
+      try {
+        const answer = await invoke(cmd, args, options);
+        if (ofShielded) w.__quotes.push("read");
+        return answer;
+      } catch (e) {
+        if (ofShielded) w.__quotes.push("failed");
+        throw e;
+      }
+    };
+  });
+  const quotes = () => page.evaluate(() => (window as unknown as { __quotes: string[] }).__quotes);
+  const places = () => page.evaluate(() => (window as unknown as { __places: string[] }).__places);
+  const before = await places();
+  for (const part of ["registration-availability", "registration-voting-info", "registration-next"]) expect(before[0]).toContain(part);
+  await shieldedQuoteFails(page, false);
+  await balancesChanged(page);
+  await expect.poll(quotes).toContain("read");
+  await shieldedQuoteFails(page, true);
+  await balancesChanged(page);
+  await expect.poll(async () => (await quotes()).at(-1)).toBe("failed");
+  // Continue asks the network once more, so what came before it is on the step by the time the offer opens over it.
+  await page.getByTestId("registration-next").tap();
+  await expect(page.getByTestId("instant-offer-decline")).toBeVisible();
+  expect(await places()).toEqual(before);
+  // Only the answer that came on the name step says Shielded can pay: every later one fails.
+  await page.getByTestId("instant-offer-decline").tap();
+  await page.getByTestId("registration-source").tap();
+  await expect(page.getByTestId("registration-source-sheet").getByTestId("pay-with-shielded").getByRole("radio")).toBeEnabled();
+});
+
+test("a Shielded balance that couldn't be read, then is: nothing moves on Confirm, and it can pay", async ({ page }, info) => {
+  await openPhone(page, "dashpay-no-identity-mainnet", "light", "", osOf(info.project.name));
+  const boxes = () =>
+    page.getByTestId("registration-confirm").evaluate((el) =>
+      [...el.querySelectorAll(".registration-vote, .registration-offer, .ph-row, .registration-actions .dash-button")].map((e) => {
         const r = e.getBoundingClientRect();
         return [e.className, r.left, r.top, r.right, r.bottom].map((v) => (typeof v === "number" ? Math.round(v) : v)).join(" ");
       }),
     );
-  await quoteFails(true);
-  await join(page, "satoshi-fan");
-  await expect(page.getByTestId("registration-availability")).toHaveText("Needs a vote (2 weeks). Fee: about 0.25 DASH.");
-  const named = await boxes("registration-name");
-  await quoteFails(false);
-  await readAgain();
-  expect(await boxes("registration-name")).toEqual(named);
-  await quoteFails(true);
-  await readAgain();
+  await namedUnread(page);
   await page.getByTestId("registration-next").tap();
   await page.getByTestId("instant-offer-decline").tap();
   await expect(page.getByTestId("registration-pay")).toBeEnabled();
   await expect(page.getByTestId("registration-source")).toContainText("Dash");
   await fontsReady(page);
-  const confirm = await boxes("registration-confirm");
-  await quoteFails(false);
-  await readAgain();
-  expect(await boxes("registration-confirm")).toEqual(confirm);
+  // The open choice says when each answer is in; Confirm stays behind it.
   await page.getByTestId("registration-source").tap();
-  await page.getByTestId("registration-source-sheet").getByTestId("pay-with-shielded").tap();
+  const shielded = page.getByTestId("registration-source-sheet").getByTestId("pay-with-shielded");
+  await expect(shielded.getByTestId("pay-with-shielded-reason")).toHaveText("Dash Platform did not answer. Try again.");
+  await expect(shielded.getByRole("radio")).toBeDisabled();
+  const unread = await boxes();
+  expect(unread.length).toBeGreaterThan(4);
+  await shieldedQuoteFails(page, false);
+  await balancesChanged(page);
+  await expect(shielded.getByRole("radio")).toBeEnabled();
+  expect(await boxes()).toEqual(unread);
+  await shielded.tap();
   await expect(page.getByTestId("registration-source")).toContainText("Shielded");
   await expect(page.getByTestId("registration-fee")).toHaveText("0.25 DASH");
 });

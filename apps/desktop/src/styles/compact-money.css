@@ -835,6 +835,10 @@
   font-weight: var(--dw-type-subhead-medium-weight);
 }
 
+[data-layout="compact"] .coinjoin-free:disabled .coinjoin-free-label {
+  color: var(--dw-role-text-secondary);
+}
+
 [data-layout="compact"] .coinjoin-free-chevron {
   flex: none;
   width: 18px;
@@ -1210,6 +1214,13 @@
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+/* Why the payment can't be sent yet, where the pad's heading will be. */
+[data-layout="compact"] .confirm-pad-ahead > .confirm-pad-said {
+  position: absolute;
+  inset: 0 0 auto;
+  text-align: center;
 }
 
 [data-layout="compact"] .confirm-credential > .form-problem:empty {

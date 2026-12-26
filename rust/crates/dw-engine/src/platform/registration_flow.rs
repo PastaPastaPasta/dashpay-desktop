@@ -68,7 +68,7 @@ use super::invitation_check::Voucher;
 use super::invitations::{InvitationInvalidReason, InvitationStatus};
 use super::lease::mode_b::TrackedRow;
 use super::lease::{CallPermit, CallStep, CallStepStatus, DraftKey, FundingKey, Lease, LeaseTable};
-use super::names::NameOutcome;
+use super::names::{self, Lookup, NameOutcome, UsernameCheck};
 use super::platform_moves::{PlanFund, PlanWrite, PlanWriter, RegisterAsk, RegisterOutcome};
 use super::registration::{RegistrationWait, ShieldedFacts};
 use super::registration_ledger::{
@@ -430,6 +430,11 @@ pub(crate) trait RegistrationLib: Send + Sync {
         profile: &ProfileRecord,
         lease: &Lease,
     ) -> impl Future<Output = Result<(), PlatformError>> + Send;
+    /// What Platform says of a valid name now ([`names::lookup`]).
+    fn name_lookup(
+        &self,
+        check: &UsernameCheck,
+    ) -> impl Future<Output = Result<Lookup, PlatformError>> + Send;
     /// What `register_name`'s grant asks for `label`, in credits.
     fn name_credits(&self, label: &str) -> impl Future<Output = Result<u64, NameError>> + Send;
     /// The network's rules, after one proven read of its protocol version
@@ -1238,6 +1243,30 @@ impl Drop for InCall<'_> {
     }
 }
 
+/// Refuses a name that goes to a vote and that `identity` (`None`: one the
+/// payment is to create) could no longer get by paying for it now
+/// ([`names::contest_entry`]): `name.contest_open`, `name.locked`,
+/// `name.taken`, or the platform error while Platform does not say. Any other
+/// name passes unasked.
+///
+/// Asked only while nothing of the registration is paid: by its start, and
+/// again by its paying step, since a row may wait days for the sync or an
+/// approval in between. A row whose payment may be out never asks: it goes on
+/// to its name step, which has until the deadline itself.
+pub(crate) async fn check_vote_open<L: RegistrationLib>(
+    lib: &L,
+    label: &str,
+    identity: Option<&Identifier>,
+) -> Result<(), NameError> {
+    let Some(check) = names::valid_label(label).ok().filter(|c| c.contested) else {
+        return Ok(());
+    };
+    let found = lib.name_lookup(&check).await?;
+    let version = lib.platform_version().await;
+    let now = crate::events::unix_now();
+    names::contest_entry(&found, identity, (&lib.network(), version), now)
+}
+
 /// What one step decided.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Step {
@@ -1386,7 +1415,7 @@ pub(crate) fn claim_discard_refused(
     if row.identity.is_some() {
         return Some("the claim's identity exists; its name is not registered yet");
     }
-    let released = matches!(step, CallStepStatus::Marked { .. } | CallStepStatus::Sent);
+    let released = claim_released(step);
     // Only a refusal that proves the claim did not land frees it: Platform
     // refused its keys, or another claim consumed the lock. A link gone
     // from the stash proves nothing.
@@ -1396,6 +1425,11 @@ pub(crate) fn claim_discard_refused(
                 || code == InvitationError::Claimed.code()
         });
     (released && !disproved).then_some("the claim may have reached the network")
+}
+
+/// A claim's identity step, by its marker, may have released signatures.
+fn claim_released(step: CallStepStatus) -> bool {
+    matches!(step, CallStepStatus::Marked { .. } | CallStepStatus::Sent)
 }
 
 /// A Platform-funded row whose plan is written (C-funding F6): a signature
@@ -2232,6 +2266,17 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
         })
     }
 
+    /// The step that stops a row before it pays for a name whose vote it could
+    /// no longer join ([`check_vote_open`]). Never called for a row whose
+    /// payment may be out.
+    async fn vote_first(&self, row: &RegistrationRow) -> Option<Step> {
+        match check_vote_open(self.lib, &row.label, None).await {
+            Ok(()) => None,
+            Err(NameError::Platform(e)) => Some(self.failed(&e)),
+            Err(e) => Some(Step::Fail(e.code(), false)),
+        }
+    }
+
     /// The funding hold as a step ([`hold_step`]).
     fn funding_hold(&self) -> Option<Step> {
         self.lib.funding_hold().map(hold_step)
@@ -2510,6 +2555,9 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
             }
         }
         if let Some(step) = self.look_first(row).await? {
+            return Ok(step);
+        }
+        if let Some(step) = self.vote_first(row).await {
             return Ok(step);
         }
         // P2b's permit refuses a step its marker says may be out: the
@@ -2923,6 +2971,16 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
             }
             None => {}
         }
+        // A journal that is not read shows no marker either: the claim's permit
+        // then refuses, and the row waits for it.
+        let unsent = {
+            let leases = &self.session.leases;
+            let step = identity_step(row.id);
+            leases.journal_ready() && !claim_released(leases.call_step(self.wallet, &step).status)
+        };
+        if unsent && let Some(step) = self.vote_first(row).await {
+            return Ok(step);
+        }
         let link = match self.session.read_invitation(link_id.to_owned()).await {
             Ok(Some((link, _))) => link,
             // D12: nothing else can make the identity.
@@ -3038,6 +3096,11 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
         let lease = self.lease();
         if lease.is_none() && plan.is_none() {
             return Ok(Step::Park(self.authority_wait()));
+        }
+        if plan.is_none()
+            && let Some(step) = self.vote_first(row).await
+        {
+            return Ok(step);
         }
         let in_call = match self.flows().enter_call(self.claim) {
             Ok(in_call) => in_call,
@@ -3249,6 +3312,11 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
                 ..Default::default()
             };
             return self.advance(row, change).await;
+        }
+        if identity.is_none()
+            && let Some(step) = self.vote_first(row).await
+        {
+            return Ok(step);
         }
         let in_call = match self.flows().enter_call(self.claim) {
             Ok(in_call) => in_call,
@@ -4717,6 +4785,10 @@ impl RegistrationLib for PwLib {
             .write_dashpay_profile(&id, profile_update(profile), &signer, false)
             .await?;
         Ok(())
+    }
+
+    async fn name_lookup(&self, check: &UsernameCheck) -> Result<Lookup, PlatformError> {
+        names::lookup(&self.sdk, check).await
     }
 
     async fn name_credits(&self, label: &str) -> Result<u64, NameError> {
