@@ -7024,6 +7024,7 @@
   "shell.status.upToDate": "已是最新",
   "shell.sync.blocksRead": "已读取区块",
   "shell.sync.chainlock": "最新的 ChainLock 锁定区块",
+  "shell.sync.checkStuck": "对已存储区块的检查已停滞不前。请关闭应用后重新打开。如果仍然无效，请重启此设备。",
   "shell.sync.done": "完成",
   "shell.sync.items.contacts": {"other":"正在设置联系人（剩余 {count} 位）"},
   "shell.sync.items.contactsPaused": {"other":"{count} 位联系人尚未设置好。几分钟后会重试。"},

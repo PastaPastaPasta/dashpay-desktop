@@ -427,12 +427,12 @@ impl NetworkSession {
                 .await?;
         }
         let (dir, hub) = (self.data_dir().to_path_buf(), Arc::clone(&self.hub));
-        let cancel = cancel.cloned();
+        let mut cancel = cancel.cloned();
+        let cancelled = cancel.clone();
         let look = move || {
-            // A stop of SPV, a quit too, waits for this: it ends at the next
-            // file, and the next start looks again.
+            // It ends at the next file, and the next start looks again.
             let read = |done, size| {
-                if cancel.as_ref().is_some_and(|cancel| *cancel.borrow()) {
+                if (cancelled.as_ref()).is_some_and(|cancel| *cancel.borrow()) {
                     return Err(io::ErrorKind::Interrupted.into());
                 }
                 hub.data_checked(done, size);
@@ -442,7 +442,20 @@ impl NetworkSession {
             look.unchanged()?;
             io::Result::Ok(look)
         };
-        let look = blocking_io(&self.rt, self.data_dir(), "chain data", look).await??;
+        let look = blocking_io(&self.rt, self.data_dir(), "chain data", look);
+        // A stop of SPV, a quit too, waits for no file: a system that never
+        // answers would hold both up. The look only reads, and nothing takes
+        // what it finds then.
+        let stopped = async {
+            match &mut cancel {
+                Some(cancel) => drop(cancel.wait_for(|cancel| *cancel).await),
+                None => std::future::pending().await,
+            }
+        };
+        let look = tokio::select! {
+            look = look => look??,
+            () = stopped => return Err(io::Error::from(io::ErrorKind::Interrupted).into()),
+        };
         let stores = [&look.filters, &look.headers, &look.filter_headers];
         let unknown = stores.iter().any(|found| found.unknown);
         if missing || stores.iter().any(|found| !found.gaps.is_empty()) {
