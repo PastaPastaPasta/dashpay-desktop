@@ -314,6 +314,8 @@ export interface World {
   /** Directory merchants read with no physical place, by id (explore.ts): a refresh that drops a
    * merchant's last place. */
   explorePlaceless?: string[];
+  /** The most merchants a page of the directory holds (explore.ts), to put one on a later page. */
+  explorePageSize?: number;
   /** The directory as an earlier run downloaded it, published at this time (ms): Stores opens on it
    * while this run's check installs the newer one (explore.ts). */
   exploreDownloadedAt?: number;
