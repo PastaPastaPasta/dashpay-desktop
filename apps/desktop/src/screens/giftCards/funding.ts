@@ -111,8 +111,8 @@ export interface FundingPlan {
   counts?: number;
   /** The payment spends what the move brings alone, nothing of the Dash wallet's (pay/shieldedAlone.ts). */
   alone?: true;
-  /** With `alone` and a move: Dash earlier moves left at these addresses pays too, `duffs` in all. */
-  left?: { addresses: string[]; duffs: number };
+  /** With `alone` and a move: what earlier moves left pays too, in duffs. */
+  left?: number;
 }
 
 /** Dash a move sent to the Dash wallet that no payment has seen arrive yet, by `payer`: `duffs` on their

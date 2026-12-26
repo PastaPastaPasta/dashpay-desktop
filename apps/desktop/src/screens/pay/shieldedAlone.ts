@@ -138,7 +138,7 @@ async function leftFor(api: LeftApi, walletId: string, amount: number, spec: Dra
   const taken = takes(walletId, left, amount, 1 + spec.more.length);
   const open = [...movingOf(walletId)].find((m) => m.holder.cut());
   if (!taken.pays && open) throw new PayFundingRefused(open.lost, true);
-  return { ...taken, left, moves };
+  return { ...taken, moves };
 }
 
 /** `spec` as Shielded pays it alone, as the review shows it; `null` where it can't. Throws where Dash an earlier
@@ -147,11 +147,11 @@ async function leftFor(api: LeftApi, walletId: string, amount: number, spec: Dra
 export async function estimateAlone(api: AloneApi, walletId: string, spec: DraftSpec): Promise<FundedEstimate | null> {
   const amount = fundableAmount(spec);
   if (amount === null) return null;
-  const { addresses, duffs, pays } = await leftFor(api, walletId, amount, spec);
+  const { duffs, pays } = await leftFor(api, walletId, amount, spec);
   const own = total(duffs);
   /** The payment as it spends what earlier moves left and `landing` coins more. */
   const short = (landing: number) => ({ needed: BigInt(amount + feeBeyondRoom(duffs.length + landing, 1 + spec.more.length)), available: 0n, quoted: true });
-  const alone = (e: FundedEstimate): FundedEstimate => ({ ...e, fundedBy: { ...e.fundedBy!, alone: true, ...(!pays && own > 0 && { left: { addresses, duffs: own } }) } });
+  const alone = (e: FundedEstimate): FundedEstimate => ({ ...e, fundedBy: { ...e.fundedBy!, alone: true, ...(!pays && own > 0 && { left: own }) } });
   if (pays) return alone(fundedEstimate(amount, short(0), null, false, own));
   if (!spendsFrom(await api.shieldedStatus(walletId).catch(() => null))) return null;
   const move = await sizeLanding(api, walletId, (landing) => short(landing).needed + BigInt(FEE_ROOM - own));
@@ -219,13 +219,13 @@ export async function runAlone(
   };
   const found = await leftFor(api, walletId, amount, spec).catch(refuse);
   const moves = !found.pays;
-  const addresses = moves ? (plan.left?.addresses ?? []) : [...found.addresses];
-  const duffs = found.left.filter((l) => addresses.includes(l.address)).flatMap((l) => l.duffs);
-  const left = total(duffs);
-  /** What the earlier moves left is what the review counted, but for the fee of a payout or less. */
-  const asReviewed = () => left >= (plan.left?.duffs ?? 0) && left <= (plan.left?.duffs ?? 0) + PAYOUT_FEE * duffs.length;
+  const addresses = [...found.addresses];
+  const left = total(found.duffs);
+  /** What earlier moves left beyond what the review counted: at most the payouts' fees. */
+  const more = left - (plan.left ?? 0);
+  const asReviewed = more >= 0 && more <= PAYOUT_FEE * found.duffs.length;
   // Another payment took it, or it went or grew since the review.
-  if (addresses.some((a) => isHeld(walletId, a)) || (moves && (plan.credits === null || grantId === null || !asReviewed()))) throw new PayFundingRefused(t("pay.error.changed"));
+  if (addresses.some((a) => isHeld(walletId, a)) || (moves && (plan.credits === null || grantId === null || !asReviewed))) throw new PayFundingRefused(t("pay.error.changed"));
   const holder: Holder = { cut: () => draft.cut?.() ?? false };
   for (const a of addresses) heldOf(walletId).set(a, holder);
   // Once another payment took it, this one's end is none of its business.

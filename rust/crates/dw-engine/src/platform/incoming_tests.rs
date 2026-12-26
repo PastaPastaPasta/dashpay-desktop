@@ -932,10 +932,5 @@ fn a_moves_payment_may_have_been_sent() {
     ] {
         assert_eq!(sent.may_be(1_000, AT), may, "{sent:?}");
     }
-    let unread = Outgoing {
-        out: None,
-        outputs: Vec::new(),
-        time: None,
-    };
-    assert!(unread.may_be(1_000, AT));
+    assert!(Outgoing::unread().may_be(1_000, AT));
 }

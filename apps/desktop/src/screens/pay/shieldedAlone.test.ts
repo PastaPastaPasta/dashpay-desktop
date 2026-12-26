@@ -270,7 +270,7 @@ describe("paying from Shielded alone", () => {
     kept = [aMove("yPart", PART)];
     const w = world([[first], [first], [first, second]]);
     const shown = (await estimateAlone(w.api, WALLET_A, spec))!;
-    expect(shown.fundedBy).toMatchObject({ credits: String((AMOUNT + FEE_ROOM - PART) * 1000), left: { addresses: ["yPart"], duffs: PART }, alone: true });
+    expect(shown.fundedBy).toMatchObject({ credits: String((AMOUNT + FEE_ROOM - PART) * 1000), left: PART, alone: true });
     // Its fee is the move's and the room, as of any payment.
     expect(shown.fee).toBe(275_000 + FEE_ROOM);
     const ran = await run(w, shown.fundedBy!);
@@ -301,6 +301,11 @@ describe("paying from Shielded alone", () => {
     const grown = world([[first, coin(1, 1_000_000, { address: "yPart" })]]);
     await expect(run(grown, shown!)).rejects.toMatchObject(changed);
     expect(grown.api.shieldedMove).not.toHaveBeenCalled();
+    // Nor does one reviewed while another payment held that Dash move all it needs once it is free.
+    kept = [aMove("yPart", PART)];
+    const freed = world([[first]]);
+    await expect(run(freed)).rejects.toMatchObject(changed);
+    expect(freed.api.shieldedMove).not.toHaveBeenCalled();
   });
 
   it("takes Dash that is all in before Dash that still has to come", async () => {

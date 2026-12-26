@@ -167,6 +167,15 @@ fn reaches(time: Option<u64>, at: u64) -> bool {
 }
 
 impl Outgoing {
+    /// One that may be any payment.
+    fn unread() -> Self {
+        Self {
+            out: None,
+            outputs: Vec::new(),
+            time: None,
+        }
+    }
+
     fn may_be(&self, duffs: u64, at: u64) -> bool {
         (self.out.is_none_or(|out| out == duffs) || self.outputs.contains(&duffs))
             && reaches(self.time, at)
@@ -192,13 +201,10 @@ impl Outgoing {
         };
         let unheard = (marked.iter())
             .filter(|(txid, _)| !view.history.contains_key(*txid))
-            .map(|(_, mark)| match &mark.tx {
-                Some(tx) => of(tx, None),
-                None => Self {
-                    out: None,
-                    outputs: Vec::new(),
-                    time: None,
-                },
+            .map(|(_, mark)| {
+                mark.tx
+                    .as_ref()
+                    .map_or_else(Self::unread, |tx| of(tx, None))
             });
         (view.history.values())
             .filter(|e| !e.is_abandoned() && reaches(crate::history::timestamp_of(e), since))
@@ -837,17 +843,11 @@ async fn read_purchase(
         .min()
         .unwrap_or(u64::MAX);
     // Before the history: a mark goes only once the history has its payment.
-    let marked = (session)
+    let (marked, marks_read) = (session)
         .appdb_op(move |db| Ok(crate::tx_actions::load_sent(db, wallet_id)))
         .await
-        .map_err(PlatformError::from)?;
-    let (marked, true) = marked else {
-        return Err(PlatformError::Storage {
-            detail: "the sent marks could not be read".into(),
-        }
-        .into());
-    };
-    let (unlocks, sent) = (session.with_view(manager, wallet_id, |view| {
+        .unwrap_or_default();
+    let (unlocks, mut sent) = (session.with_view(manager, wallet_id, |view| {
         let unlocks = (crate::history::unlocks_of(view).into_iter())
             .map(|u| {
                 let entry = view.history.get(&u.outpoint.txid);
@@ -871,6 +871,8 @@ async fn read_purchase(
     } else {
         HashSet::new()
     };
+    // Unread, any payment may have been sent.
+    sent.extend((!marks_read).then(Outgoing::unread));
     let network = session.vault.network();
     let sent = (network, &*sent);
     let mut made = purchase_moves(&moves, &withdrawals, (unlocks, &own), &links, sent);
