@@ -2527,6 +2527,7 @@ mod tests {
         rest.extend(internals);
         let bytes = build::assemble_bounds(&rest, (2 + rest.len()) as u32, false);
 
+        assert_eq!(crate::bdb::read_pairs(&bytes).unwrap().len(), total);
         let wallet = read_bdb_bytes(&bytes).unwrap();
         assert_eq!(wallet.hd_accounts(), [(0, 2, 1)]);
     }

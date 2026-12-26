@@ -483,8 +483,8 @@ export const onboarding = {
       /** A descriptor wallet has no private keys, so it cannot be imported or spent here. */
       no_private_keys: "This wallet has no private keys to import.",
       /** A valid Dash Core HD form this wallet cannot restore from its seed-only store. */
-      unsupported_hd_material: "DashPay Desktop cannot restore this kind of HD wallet. Open it in Dash Core, then send its funds to an address from Receive in DashPay Desktop.",
-      "unsupported_hd_material@mobile": "DashPay cannot restore this kind of HD wallet. Open it in Dash Core, then send its funds to an address from Receive in DashPay.",
+      unsupported_hd_material: "DashPay Desktop cannot restore this kind of HD wallet. Create a new wallet here, or open one you have, then send the funds from Dash Core to an address from Receive.",
+      "unsupported_hd_material@mobile": "DashPay cannot restore this kind of HD wallet. Create a new wallet here, or open one you have, then send the funds from Dash Core to an address from Receive.",
       passphrase_required: "This wallet.dat is encrypted: enter its passphrase.",
       unsupported_format: "DashPay Desktop cannot read this kind of file.",
       watch_only: "A watch-only wallet has no keys to export.",

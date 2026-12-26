@@ -70,7 +70,7 @@ export const shell = {
         contact: "Send us a report with app details",
         issues: "Public: never share your recovery phrase",
         /** Words search finds Import keys by. */
-        importKeys: "Private key, extended private key, seed",
+        importKeys: "Private key, HD seed",
         xpub: "xpub",
       },
     },

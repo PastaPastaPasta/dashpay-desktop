@@ -388,6 +388,28 @@ fn master_pubkey(seed: &[u8; 64]) -> Option<[u8; 33]> {
     Some(master.private_key.public_key().to_compressed())
 }
 
+fn dump_hd_seed(hex_seed: &str) -> Result<Option<Zeroizing<[u8; 64]>>, EngineError> {
+    if hex_seed.is_empty() {
+        return Ok(None);
+    }
+    let raw = Zeroizing::new(
+        hex::decode(hex_seed.as_bytes())
+            .map_err(|_| CompatFailure::Corrupt("HD seed is not hex".into()))?,
+    );
+    match raw.len() {
+        16..=63 => Err(CompatFailure::UnsupportedHdMaterial(format!(
+            "HD seed length {}",
+            raw.len()
+        ))
+        .into()),
+        64 => Ok(Some(Zeroizing::new(raw[..].try_into().unwrap()))),
+        length => Err(CompatFailure::Corrupt(format!(
+            "HD seed length {length}"
+        ))
+        .into()),
+    }
+}
+
 /// The state of a wallet that handed out this many addresses of account 0. A
 /// chain past the largest lookahead needs its own range.
 fn issued_state((external, internal): (u32, u32)) -> Result<ImportedState, EngineError> {
@@ -524,18 +546,7 @@ impl NetworkSession {
             .await?;
         self.check_key_network(dump_network(&dump))?;
         let hd = dump.hd.as_ref().ok_or(CompatFailure::NoHdChain)?;
-        let seed = if hd.hd_seed_hex.is_empty() {
-            None
-        } else {
-            let raw = Zeroizing::new(
-                hex::decode(hd.hd_seed_hex.as_bytes())
-                    .map_err(|_| CompatFailure::Corrupt("HD seed is not hex".into()))?,
-            );
-            let arr: [u8; 64] = raw[..]
-                .try_into()
-                .map_err(|_| CompatFailure::UnsupportedHdMaterial("HD seed length".into()))?;
-            Some(Zeroizing::new(arr))
-        };
+        let seed = dump_hd_seed(&hd.hd_seed_hex)?;
         let phrase = (!hd.mnemonic.is_empty()).then(|| {
             (
                 Zeroizing::new(hd.mnemonic.as_bytes().to_vec()),
@@ -1848,6 +1859,27 @@ fn descriptors_of(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dump_seed_length_diagnostics_distinguish_unsupported_from_corrupt() {
+        let short = hex::encode([0u8; 15]);
+        assert!(matches!(
+            dump_hd_seed(&short),
+            Err(EngineError::Compat(CompatFailure::Corrupt(_)))
+        ));
+        let unsupported = hex::encode([0u8; 16]);
+        assert!(matches!(
+            dump_hd_seed(&unsupported),
+            Err(EngineError::Compat(CompatFailure::UnsupportedHdMaterial(_)))
+        ));
+        let valid = hex::encode([0u8; 64]);
+        assert!(dump_hd_seed(&valid).unwrap().is_some());
+        let long = hex::encode([0u8; 65]);
+        assert!(matches!(
+            dump_hd_seed(&long),
+            Err(EngineError::Compat(CompatFailure::Corrupt(_)))
+        ));
+    }
 
     fn testdata(rel: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
