@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { FIXTURE_PASSPHRASE } from "../../src/fixture/scenarios";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { expectLanguagesFit } from "../languageFit";
+import { authorize } from "../helpers";
 import { expect, test, type Page } from "./base";
 import { fromMore, openPhone, protectWallet, settle } from "./phone";
 
@@ -151,4 +152,24 @@ test("a lock takes the question away unanswered, and what it was asked for does 
   await settle(page);
   await expect(page.getByTestId("restore-download")).toHaveCount(0);
   expect(await page.evaluate(() => [window.__dwFixture!.world.tools.resets, window.__dwFixture!.world.tools.wait ?? null])).toEqual([0, null]);
+});
+
+test("a move left to finish is not tried while the sync waits for Wi-Fi, and is once it goes on", async ({ page }) => {
+  await openPhone(page, "shielded-nine-notes-stops");
+  await waitForWifi(page);
+  await page.getByTestId("shortcut-transfer").tap();
+  await page.getByTestId("transfer-from").tap();
+  await page.getByTestId("transfer-picker-shielded").tap();
+  await page.getByTestId("transfer-max").tap();
+  await page.getByTestId("transfer-continue").tap();
+  await expect(page.getByTestId("shielded-quote")).toBeVisible();
+  await authorize(page, page.getByTestId("shielded-go"));
+  await expect(page.getByTestId("wifi-wait")).toBeVisible();
+  await settle(page);
+  expect(await page.evaluate(() => window.__dwFixture!.world.pending.shielded!.moves!.length)).toBe(1);
+  await page.waitForTimeout(500);
+  // Its own try is what makes the row ask for the user: the fixture's vault wants the credential.
+  await expect(page.getByTestId("shielded-move-needsUser")).toHaveCount(0);
+  await page.getByTestId("wifi-wait-now").tap();
+  await expect(page.getByTestId("shielded-move-needsUser")).toBeVisible();
 });

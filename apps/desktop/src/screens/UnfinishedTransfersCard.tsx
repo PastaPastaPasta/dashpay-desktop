@@ -111,7 +111,7 @@ export function PendingTransfersDriver({ walletId }: { walletId: string }) {
   // A move out of Shielded left unfinished runs the rest by itself.
   // Not while a payment of unknown outcome lost its record: the engine refuses the finish then. Nor while a phone's
   // sync waits for Wi-Fi, or may: the Dash wallet would not see the Dash come in.
-  const wait = useSyncWait();
+  const wait = useSyncWait((moves.data?.length ?? 0) > 0);
   const moverReady = shieldReady && (!device.info.mobile || (wait !== undefined && !wait.waits && !wait.waitsLater));
   const unrecorded = (s?.unrecordedSpends.length ?? 0) > 0;
   useEffect(() => mover.update(moves.isError ? null : moves.data, moverReady, unrecorded), [mover, moves.data, moves.isError, moverReady, unrecorded]);

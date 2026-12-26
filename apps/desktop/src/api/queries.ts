@@ -809,9 +809,9 @@ export function useNetworkChoice() {
 }
 
 /** Whether a phone's sync waits for Wi-Fi: read again on the shell's `syncWait` (app/vaultLockGuard.ts). */
-export function useSyncWait(): SyncWait | undefined {
+export function useSyncWait(needed = true): SyncWait | undefined {
   const b = useBackend();
-  return useQuery({ queryKey: keys.syncWait, queryFn: () => b.syncWait(), enabled: device.info.mobile }).data;
+  return useQuery({ queryKey: keys.syncWait, queryFn: () => b.syncWait(), enabled: device.info.mobile && needed }).data;
 }
 
 /** The sync as the status bar and the screens show it: the engine's reading, with a new block's
