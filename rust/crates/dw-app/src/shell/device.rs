@@ -589,6 +589,23 @@ pub(crate) fn clear_secret() {
 mod tests {
     use super::*;
 
+    /// A call the phone leaves out is "unsupported" without a word.
+    #[test]
+    fn a_phone_answers_every_call_there_is() {
+        let calls = |source: &str, of: &str| -> std::collections::BTreeSet<String> {
+            let (_, body) = source.split_once(of).expect(of);
+            let (body, _) = body.split_once("\n}\n").expect("its end");
+            (body.lines())
+                .filter_map(|line| line.strip_prefix("    fn ")?.split('(').next())
+                .map(str::to_owned)
+                .collect()
+        };
+        let there_are = calls(include_str!("device.rs"), "pub trait NativeDevice");
+        let answered = calls(include_str!("mobile.rs"), "impl NativeDevice for Phone");
+        assert!(there_are.len() > 20);
+        assert_eq!(there_are, answered);
+    }
+
     #[test]
     fn a_share_file_s_debug_leaves_its_bytes_out() {
         let file = ShareFile {
