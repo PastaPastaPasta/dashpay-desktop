@@ -1045,7 +1045,7 @@ impl DashPay {
         purpose: super::MovePurpose,
         progress_id: Option<u32>,
     ) -> Result<ShieldedSpendOutcome, ShieldedError> {
-        let wallet = self.wallet_id;
+        let (wallet, asked) = (self.wallet_id, std::time::Instant::now());
         let call = on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
             let (to, confirmed) = (to.as_deref(), confirm_unrecorded);
             pool::unshield(
@@ -1059,10 +1059,12 @@ impl DashPay {
             )
             .await
         });
-        move_progress::report(&self.session, wallet, progress_id, call, |outcome| {
+        let moved = move_progress::report(&self.session, wallet, progress_id, call, |outcome| {
             move_progress::spend_outcome(outcome.state)
         })
-        .await
+        .await?;
+        self.session.payment_moved(wallet, purpose, asked);
+        Ok(moved)
     }
 
     /// What moving `credits` from Shielded to the wallet's own Platform
@@ -1167,7 +1169,7 @@ impl DashPay {
         progress_id: Option<u32>,
         what: super::MoveFor,
     ) -> Result<super::ShieldedMoveOutcome, ShieldedError> {
-        let wallet = self.wallet_id;
+        let (wallet, asked) = (self.wallet_id, std::time::Instant::now());
         let (purpose, purchase) = what.split();
         if let Some(purchase) = &purchase {
             purchase.check(to)?;
@@ -1185,14 +1187,16 @@ impl DashPay {
             )
             .await
         });
-        move_progress::report_move(
+        let moved = move_progress::report_move(
             &self.session,
             wallet,
             progress_id,
             call,
             move_progress::move_outcome,
         )
-        .await
+        .await?;
+        self.session.payment_moved(wallet, purpose, asked);
+        Ok(moved)
     }
 
     /// Runs the rest of the unfinished move `id` under `grant`, which covers
