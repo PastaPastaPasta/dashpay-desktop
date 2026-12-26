@@ -2232,5 +2232,72 @@ fn a_bring_up_asks_again_about_an_index_a_wider_search_left_open() {
     engine.block_on(answer_identity_indexes(&mut sdk, 17..18));
     assert!(!bring_up(), "asked again and answered");
     assert!(open().is_empty());
+}
+
+fn offline_testnet(engine: &Engine) -> Arc<NetworkSession> {
+    let options = SessionOptions {
+        dapi_addresses: vec!["https://127.0.0.1:1".into()],
+        quorum_url: Some("https://127.0.0.1:1".into()),
+        spv_peers: vec!["127.0.0.1:1".into()],
+        no_platform: true,
+        ..Default::default()
+    };
+    engine
+        .block_on(engine.open_network(DashNetwork::Testnet, options))
+        .unwrap()
+}
+
+/// A start that failed is tried again by itself, and no more once SPV was
+/// stopped.
+#[test]
+fn a_failed_spv_start_is_tried_again_until_spv_is_stopped() {
+    let dir = dw_testutil::private_tempdir();
+    let engine = engine(dir.path(), 2);
+    let session = offline_testnet(&engine);
+    let running = || session.spv_state().unwrap() == SpvState::Running;
+    // A file where its folder goes: SPV cannot start, and the call says so.
+    let spv = session.data_dir().join(crate::session::SPV_DIR);
+    std::fs::write(&spv, b"").unwrap();
+    engine.block_on(session.start_spv()).unwrap_err();
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!running());
+    // A run that failed as it began stays unjoined: no start is taken until a stop.
+    let manager = session.manager().unwrap();
+    engine.block_on({
+        let spv = manager.spv_arc();
+        async move { spv.spawn_run_loop() }
+    });
+    std::fs::remove_file(&spv).unwrap();
+    wait_until("SPV started again", Duration::from_secs(20), running);
+
+    engine.block_on(session.stop_spv()).unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(session.spv_state().unwrap(), SpvState::Stopped);
+    drop(manager);
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// A sync loop that ended by itself leaves its client behind: SPV is
+/// restarted, though it reads as started.
+#[test]
+fn an_ended_sync_loop_is_restarted() {
+    let dir = dw_testutil::private_tempdir();
+    let engine = engine(dir.path(), 2);
+    let session = offline_testnet(&engine);
+    engine.block_on(session.start_spv()).unwrap();
+    wait_until("SPV running", Duration::from_secs(10), || {
+        session.spv_state().unwrap() == SpvState::Running
+    });
+    let manager = session.manager().unwrap();
+    let run = manager.spv().run_session();
+    session.spv_ended.store(true, Ordering::SeqCst);
+    wait_until("another run", Duration::from_secs(20), || {
+        manager.spv().run_session() > run
+    });
+    session.spv_ended.store(false, Ordering::SeqCst);
+    wait_until("SPV running", Duration::from_secs(10), || {
+        manager.spv().is_running() && session.spv_state().unwrap() == SpvState::Running
+    });
+    drop(manager);
     engine.block_on(engine.shutdown()).unwrap();
 }

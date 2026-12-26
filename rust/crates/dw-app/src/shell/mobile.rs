@@ -106,6 +106,8 @@ pub fn run() {
     if let Some(picked) = picked_dir() {
         crate::api::files::forget_picks(&picked);
     }
+    #[cfg(target_os = "ios")]
+    forget_inbox(&handle.config().identifier);
     app.run(|handle, event| match event {
         RunEvent::Ready => {
             // Device-protected wallets (docs/design/MOBILE-UNLOCK.md). Only now: the
@@ -835,6 +837,22 @@ pub(crate) fn share_dir() -> Option<std::path::PathBuf> {
 /// folder of its own (`api::files`).
 pub(crate) fn picked_dir() -> Option<std::path::PathBuf> {
     CACHE_DIR.get().cloned().flatten().map(|c| c.join("picked"))
+}
+
+/// Deletes iOS's own copies of picked files (`tmp/<app>-Inbox/`), which stay
+/// when a run ends between the pick and [`Phone::open_document`].
+#[cfg(target_os = "ios")]
+fn forget_inbox(app: &str) {
+    let inbox = std::env::temp_dir().join(format!("{app}-Inbox"));
+    for copy in std::fs::read_dir(inbox).into_iter().flatten().flatten() {
+        let gone = match copy.file_type() {
+            Ok(kind) if kind.is_dir() => std::fs::remove_dir_all(copy.path()),
+            _ => std::fs::remove_file(copy.path()),
+        };
+        if let Err(e) = gone {
+            eprintln!("dw-device: iOS's copy of a picked file was not removed: {e}");
+        }
+    }
 }
 
 /// Deletes the share sheet's copies (`cache/share/`, the plugin's only
