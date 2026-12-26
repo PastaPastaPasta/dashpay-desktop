@@ -1096,7 +1096,7 @@ export function ConfirmSheet({
             </p>
           )}
         </div>
-        <dl className="detail-list card-l1" data-testid="pay-confirm-facts">
+        <dl className={`detail-list card-l1${waitsForMoved && usingShown ? " confirm-facts-close" : ""}`} data-testid="pay-confirm-facts">
           {request && <RequestRows request={request} nowMs={nowMs} />}
           {isContact(recipient) ? (
             <DetailRow label={t("pay.confirm.payTo")} testId="pay-confirm-contact">

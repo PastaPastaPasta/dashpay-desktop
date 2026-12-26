@@ -663,31 +663,34 @@ for (const theme of FUNCTIONAL_THEMES) {
   });
 }
 
-test("the app closed while a payment request's Dash moved: the request waits for that Dash and moves none", async ({ page }) => {
-  await page.goto(fixtureUrl("funded", "light"));
-  await page.getByTestId("hero").waitFor();
-  await dashWalletHolds(page, 0);
-  await openRequest(page);
-  await confirm(page);
-  await expect.poll(() => movesMade(page)).toBe(1);
-  await relaunch(page);
-  await openRequest(page);
-  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.002");
-  await expect(page.getByTestId("pay-confirm-using-waits")).toHaveText(WAITS);
-  // The review with the most rows: the passphrase has the focus, and the amount is still all in view.
-  await expect(page.getByTestId("pay-confirm-passphrase")).toBeFocused();
-  await page.waitForTimeout(300);
-  await expect(page.getByTestId("pay-confirm-amount").locator(".confirm-amount")).toBeInViewport({ ratio: 1 });
-  await expectLanguagesFit(page);
-  await page.evaluate(() => window.__dwFixture!.setLanguage("en"));
-  await confirm(page);
-  await expect(page.getByTestId("pay-confirm")).toContainText("Sending… This can take a minute.");
-  expect(await made(page, ["bip70_broadcast"])).toEqual([]);
-  await reaches(page, 15_200_000);
-  await expect(page.getByTestId("pay-result-sent")).toBeVisible({ timeout: 15_000 });
-  expect(await movesMade(page)).toBe(1);
-  expect(await made(page, [...AUTH, "shielded_move", "bip70_broadcast"])).toEqual(["authorize", "bip70_broadcast"]);
-});
+for (const theme of ["light", "dark"] as const) {
+  test(`the app closed while a payment request's Dash moved: the request waits for that Dash and moves none (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme));
+    await page.getByTestId("hero").waitFor();
+    await dashWalletHolds(page, 0);
+    await openRequest(page);
+    await confirm(page);
+    await expect.poll(() => movesMade(page)).toBe(1);
+    await relaunch(page);
+    await openRequest(page);
+    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.002");
+    await expect(page.getByTestId("pay-confirm-using-waits")).toHaveText(WAITS);
+    // The review with the most rows: the passphrase has the focus, and the amount is still all in view.
+    await expect(page.getByTestId("pay-confirm-passphrase")).toBeFocused();
+    await page.waitForTimeout(300);
+    await expect(page.getByTestId("pay-confirm-amount").locator(".confirm-amount")).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("pay-confirm").locator(".sheet-body[data-above]")).toHaveCount(0);
+    await expectLanguagesFit(page);
+    await page.evaluate(() => window.__dwFixture!.setLanguage("en"));
+    await confirm(page);
+    await expect(page.getByTestId("pay-confirm")).toContainText("Sending… This can take a minute.");
+    expect(await made(page, ["bip70_broadcast"])).toEqual([]);
+    await reaches(page, 15_200_000);
+    await expect(page.getByTestId("pay-result-sent")).toBeVisible({ timeout: 15_000 });
+    expect(await movesMade(page)).toBe(1);
+    expect(await made(page, [...AUTH, "shielded_move", "bip70_broadcast"])).toEqual(["authorize", "bip70_broadcast"]);
+  });
+}
 
 test("the app closed while the Dash of a swap both balances pay moved: the next one moves none", async ({ page }) => {
   await sell(page, "light", 100_000_000);
