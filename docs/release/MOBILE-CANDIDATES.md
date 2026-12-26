@@ -223,6 +223,11 @@ The `testflight` environment requires a reviewer and allows only the branch `mai
 | `IOS_APPSTORE_PROFILE_BASE64` | base64 of the App Store provisioning profile for `org.dash.wallet.mobile` |
 | `SIGNING_NAME_DENYLIST` | optional comma-separated names that must never appear in signing metadata |
 
+Creating the environment changes the repository settings, so record it in `ci/github/settings-baseline.json` as well.
+
+If the upload succeeded and a later step failed, do not run it again: Apple refuses the same build number. In App Store
+Connect, TestFlight, open the build, answer compliance if asked, and add it to `DashPay Desktop Internal`.
+
 Internal testers must be users of the App Store Connect team. Anyone else needs an external group, whose first build
 goes through Beta App Review.
 

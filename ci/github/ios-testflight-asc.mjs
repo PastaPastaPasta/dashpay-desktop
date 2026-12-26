@@ -203,6 +203,10 @@ async function post() {
       },
     })).data;
   }
+  if (group.attributes.hasAccessToAllBuilds) {
+    field('Internal group', `${groupName} (gets every build)`);
+    return;
+  }
   const detail = (await api('GET', `/v1/builds/${build.id}/buildBetaDetail`)).data?.attributes ?? {};
   if (['MISSING_EXPORT_COMPLIANCE', 'IN_EXPORT_COMPLIANCE_REVIEW'].includes(detail.internalBuildState)) {
     output(`- Build in group: pending export compliance (${detail.internalBuildState}).`);
