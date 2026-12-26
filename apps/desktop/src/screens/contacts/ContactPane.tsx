@@ -256,7 +256,7 @@ function PaneButtons({ contact: c, pane, locked }: { contact: ContactSummaryInfo
           </DashButton>
           {/* A phone answers a request with two buttons; once a contact, its page offers Pay. */}
           {!compact && (
-            <DashButton key="acceptPay" variant="tintedBlue" data-testid="contact-accept-pay" disabled={busy || offer.acceptBlocked !== null || accepted} onClick={pay}>
+            <DashButton key="acceptPay" variant="tintedBlue" data-testid="contact-accept-pay" disabled={busy || offer.acceptBlocked !== null || accepted} why={offer.acceptBlocked} whyId={noteId} onClick={pay}>
               {t("contacts.pane.acceptPay")}
             </DashButton>
           )}

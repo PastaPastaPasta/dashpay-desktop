@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { authorize, fixtureUrl, fontsReady, trackPageErrors } from "./helpers";
+import { keysGone } from "./mobile/phone";
 
 // DP2-09: the selected contact's pane on the fixture backend, whose DashPay writes check their
 // grant as the engine does (src/fixture/pane.test.ts). Tests are named by parity ID: IOS-074 (a
@@ -173,6 +174,21 @@ test("AND-093 a contact without payments says so", async ({ page }) => {
   await expect(page.getByTestId("contact-activity-empty")).toHaveText("No payments with this contact yet.");
 });
 
+test("a request's Accept and Accept and pay wait for the wallet's keys, and say so", async ({ page }) => {
+  const errors = await openContacts(page);
+  await row(page, "heidi").click();
+  const buttons = [page.getByTestId("contact-accept"), page.getByTestId("contact-accept-pay")];
+  for (const button of buttons) await expect(button).toBeEnabled();
+  await keysGone(page);
+  await expect(page.getByTestId("contact-pane-note")).toHaveText("Add this wallet's keys first.");
+  for (const button of buttons) {
+    await expect(button).toBeDisabled();
+    await expect(button).toHaveAccessibleDescription("Add this wallet's keys first.");
+  }
+  await expect(page.getByTestId("contact-ignore")).toBeEnabled();
+  expect(errors).toEqual([]);
+});
+
 test("IOS-072 D10 without DashPay keys the banner offers Enable with its fee, and Accept waits for it", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   const errors = await openContacts(page, "dashpay-no-keys");
@@ -182,8 +198,12 @@ test("IOS-072 D10 without DashPay keys the banner offers Enable with its fee, an
   await expect(rowItem(page, "heidi").getByTestId("contact-row-accept")).toBeDisabled();
   await row(page, "heidi").click();
   const accept = page.getByTestId("contact-accept");
-  await expect(accept).toBeDisabled();
   await expect(page.getByTestId("contact-pane-note")).toHaveText("Enable DashPay first.");
+  const acceptPay = page.getByTestId("contact-accept-pay");
+  for (const button of [accept, acceptPay]) {
+    await expect(button).toBeDisabled();
+    await expect(button).toHaveAccessibleDescription("Enable DashPay first.");
+  }
   await fontsReady(page);
   const contacts = page.getByTestId("page-contacts");
   await contacts.evaluate((el) => { el.scrollTop = 72; });
