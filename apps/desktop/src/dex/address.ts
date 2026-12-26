@@ -268,7 +268,7 @@ export function linkRefusal(raw: string): string | null {
 /** `raw` divided by 10^`decimals`, digit for digit: `null` unless it is a number above zero. Takes an exponent, as
  * EIP-681 allows (`1.5e18`) and as a shop's code writes a small amount (`5e-7`). */
 function exactDecimal(raw: string, decimals = 0): string | null {
-  const m = /^(\d*)(?:\.(\d*))?(?:e([+-]?\d{1,2}))?$/i.exec(raw.trim());
+  const m = /^(\d*)(?:\.(\d+))?(?:e([+-]?\d{1,2}))?$/i.exec(raw.trim());
   if (!m || !(m[1] || m[2])) return null;
   const digits = m[1] + (m[2] ?? "");
   const point = m[1].length + Number(m[3] ?? 0) - decimals;
@@ -407,11 +407,13 @@ function readExternal(input: string): ExternalCryptoMatch | null {
     const only = (key: string) => (new Set(params.getAll(key).map((value) => value.trim().toLowerCase())).size === 1 ? params.get(key) : null);
     /** The amount, also given in the smallest unit as `key`, unless any of them differ. */
     const agreed = (key: string, decimals?: number) => {
-      const units = only(key);
-      const other = weiToDecimal(units, decimals);
-      if ((params.has(key) && units === null) || (amount !== null && other !== null && amount !== other)) return null;
+      const other = weiToDecimal(only(key), decimals);
+      if ((params.has(key) && other === null) || (amount !== null && other !== null && amount !== other)) return null;
       return amount ?? other;
     };
+
+    /** TON and Sui count `amount` in the smallest unit, unless it is written with a fraction. */
+    const nano = () => (/^\d*\.\d+$/.test(params.get("amount")?.trim() ?? "") ? amount : weiToDecimal(params.get("amount"), 9));
 
     switch (scheme) {
       case "bitcoin": {
@@ -485,17 +487,13 @@ function readExternal(input: string): ExternalCryptoMatch | null {
       }
       case "ton": {
         const addr = body.replace(/^transfer\//i, "");
-        const rawAmt = params.get("amount")?.trim() ?? null;
-        const tonAmount = rawAmt && /^\d+$/.test(rawAmt) ? weiToDecimal(rawAmt, 9) : amount;
-        const m = matchBareAddress(addr, tonAmount);
+        const m = matchBareAddress(addr, nano());
         return m && m.chain === "TON" ? m : null;
       }
       case "sui": {
         const receivers = [...params.getAll("receiver"), ...(matchBareAddress(body)?.chain === "SUI" ? [body] : [])].map((value) => value.trim()).filter(Boolean);
         const receiver = new Set(receivers.map((value) => value.toLowerCase())).size > 1 ? "" : receivers[0] ?? body;
-        const rawAmt = params.get("amount")?.trim() ?? null;
-        const suiAmount = rawAmt && /^\d+$/.test(rawAmt) ? weiToDecimal(rawAmt, 9) : amount;
-        const m = matchBareAddress(receiver, suiAmount);
+        const m = matchBareAddress(receiver, nano());
         return m && m.chain === "SUI" ? m : null;
       }
       case "near": {

@@ -1147,7 +1147,7 @@ export function Pay({
               updateEntry({ ...current, text: match.address });
               setExternal(match);
               setExternalAssetId(match.assetId);
-              requestAnimationFrame(() => amountField.current?.focus());
+              if (!scanReview) requestAnimationFrame(() => amountField.current?.focus());
             }}
             onContact={pickContact}
             onWallet={pickWallet}
