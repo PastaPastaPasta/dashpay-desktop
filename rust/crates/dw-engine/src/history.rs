@@ -5396,7 +5396,7 @@ mod tests {
             script: to.script_pubkey(),
             duffs,
             withdrawn,
-            at: AT,
+            at: Some(AT),
         };
         let labels = Labels {
             own_payouts: vec![
