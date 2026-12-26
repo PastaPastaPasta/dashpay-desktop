@@ -41,8 +41,12 @@ sign)
   ;;
 verify)
   [[ -e "${*: -1}.stub-signed" ]] || { echo "DOES NOT VERIFY"; exit 1; }
+  # As the real one does with this APK's minSdk 29: v2 is looked at only for an Android below 9 (API 28).
+  v2=false
+  [[ " $* " == *" --min-sdk-version 24 "* ]] && v2=${STUB_V2:-true}
   echo "Verifies"
-  echo "Verified using v2 scheme (APK Signature Scheme v2): true"
+  echo "Verified using v2 scheme (APK Signature Scheme v2): $v2"
+  echo "Verified using v3 scheme (APK Signature Scheme v3): true"
   n=0
   for c in $STUB_CERTS; do n=$((n + 1)); echo "Signer #$n certificate SHA-256 digest: $c"; done
   ;;
@@ -182,6 +186,9 @@ STUB_CERTS=$cert_a run verify "$dest" "$version"
 check "verify: no pin: refused" '[[ $status -ne 0 && -z $out ]] && grep -qF "no certificate to verify against" <<<"$log"'
 STUB_CERTS=$cert_a DW_ANDROID_RC_CERT_SHA256=$cert_a run verify "$work/unsigned.apk" "$version"
 check "verify: an unsigned APK: refused" '[[ $status -ne 0 && -z $out ]]'
+STUB_V2=false STUB_CERTS=$cert_a DW_ANDROID_RC_CERT_SHA256=$cert_a run verify "$dest" "$version"
+check "verify: an APK signed with v3 alone: refused" \
+  '[[ $status -ne 0 && -z $out ]] && grep -qF "not signed with APK Signature Scheme v2" <<<"$log"'
 STUB_CERTS=$cert_a DW_ANDROID_RC_CERT_SHA256=$cert_a run verify "$dest" 1.0.0-rc.5
 check "verify: an APK of another version: refused" '[[ $status -ne 0 && -z $out ]]'
 rm -f "$dest" "$dest.stub-signed"
