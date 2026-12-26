@@ -159,7 +159,8 @@ test("a new price for a card in pounds never opens the card of that name in doll
   await pickCountry(page, "US");
   await openOrder(page, "cr-order-1");
   await expect(page.getByTestId("gift-order-pane")).toContainText("£30.00");
-  await expect(page.getByTestId("cardsrelay-new-price")).toHaveText("Choose another store");
+  await expect(page.getByRole("button", { name: "Choose another store" })).toBeVisible();
+  await expect(page.getByTestId("cardsrelay-new-price")).toHaveCount(0);
 });
 
 test("a card sold above face value says so before the quote", async ({ page }) => {

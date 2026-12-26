@@ -523,7 +523,12 @@ barcodeFormat: string | null, };
  * `max` and `savings` come with a merchant's details. `discount_bps` is the
  * lowest saving of its amounts, negative for a card sold above face value.
  */
-export type CardsRelayMerchant = { id: string, name: string, currency: string, values: Array<number>, min: number | null, max: number | null, wholeDollarsOnly: boolean, discountBps: number,
+export type CardsRelayMerchant = { id: string, name: string,
+/**
+ * The currency of its amounts; empty in a merchant's details when the
+ * catalogue wasn't read.
+ */
+currency: string, values: Array<number>, min: number | null, max: number | null, wholeDollarsOnly: boolean, discountBps: number,
 /**
  * Each amount's own saving, smallest amounts first: every value's, or
  * the whole range's in parts that don't overlap.
@@ -564,11 +569,11 @@ export type CardsRelayNetwork = "core" | "shielded";
 
 export type CardsRelayOrder = { id: string, merchantId: string, merchantName: string,
 /**
- * The card's face value.
+ * The card's face value, in hundredths of `currency`.
  */
 cents: number, currency: string,
 /**
- * What CardsRelay charges for it, in US cents.
+ * What CardsRelay charges for it, in the card's currency.
  */
 paymentCents: number | null, discountBps: number | null, status: CardsRelayOrderStatus, reason: CardsRelayOrderReason | null, network: CardsRelayNetwork, invoice: GiftInvoice | null,
 /**
@@ -614,7 +619,7 @@ cards: number | null, };
 
 /**
  * What a CardsRelay listing saves on the amounts from `min` to `max`, both
- * included, in US cents; negative above face value.
+ * included, in hundredths of the card's currency; negative above face value.
  */
 export type CardsRelaySaving = { min: number, max: number, discountBps: number, };
 

@@ -5267,7 +5267,7 @@ export function cardsrelayGiftCardSignOut(walletId: string): Promise<CardsRelayA
 }
 
 /**
- * CardsRelay's orderable merchants (no sign-in needed).
+ * CardsRelay's orderable merchants in `country`, a two-letter code (no sign-in needed).
  */
 export function cardsrelayGiftCardMerchants(country: string): Promise<Array<CardsRelayMerchant>> {
   return invoke<Array<CardsRelayMerchant>>("cardsrelay_gift_card_merchants", { country });
@@ -5288,7 +5288,8 @@ export function cardsrelayGiftCardMerchant(merchantId: string, name: string): Pr
 }
 
 /**
- * Orders one CardsRelay gift card, refunds to this wallet. `network`:
+ * Orders one CardsRelay gift card of `cents` hundredths of `currency`, the
+ * one the user was shown, refunds to this wallet. `network`:
  * how it will be paid; the order says which one CardsRelay took.
  */
 export function cardsrelayGiftCardPurchase(walletId: string, merchantId: string, merchantName: string, cents: number, currency: string, discountBps: number, network: CardsRelayNetwork): Promise<CardsRelayOrder> {
