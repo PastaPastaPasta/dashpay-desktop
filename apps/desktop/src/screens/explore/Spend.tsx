@@ -25,7 +25,7 @@ import { FavoriteStar } from "../giftCards/FavoriteStar";
 import { merchantSections, useGiftFavorites } from "../giftCards/favorites";
 import { MerchantLogo } from "../giftCards/MerchantLogo";
 import { useCardCountryName } from "../giftCards/country";
-import { cardCountry, SUPPORTED_COUNTRIES, type UnifiedMerchant, withoutBeside } from "../giftCards/model";
+import { cardCountry, SUPPORTED_COUNTRIES, type UnifiedMerchant } from "../giftCards/model";
 import { merchantProviders } from "../giftCards/ProviderIdentity";
 import { useGiftSellers } from "../giftCards/sellers";
 import { GiftServicesSheet } from "../services/ServicesSheet";
@@ -516,8 +516,7 @@ function MerchantRow({ net, row, wallet, catalog, selected, onOpen, distance }: 
   const countryName = useCardCountryName();
   // With another country than the US chosen, a card says where it works.
   const works = !m && row.gift && country !== "US" ? countryName(cardCountry(row.gift, merchantProviders(row.gift)[0], country)) : null;
-  // Two rows of one name are cards in two currencies: the second one names its own.
-  const currency = row.gift && withoutBeside(row.gift.key) !== row.gift.key ? row.gift.currency : null;
+  const currency = row.gift && row.gift.currency !== SUPPORTED_COUNTRIES.find((c) => c.code === country)?.currency ? row.gift.currency : null;
   const line = !m || m.kind === "online" ? [t("explore.merchant.online"), works, currency].filter(Boolean).join(" · ") : nearestLine(m);
   return (
     <li className={row.gift ? "explore-row-item has-star" : "explore-row-item"} data-favorite-key={row.gift?.key}>

@@ -105,13 +105,14 @@ for (const theme of THEMES) {
     await expect(giftRow(page, "fixture groceries")).toHaveCount(0);
 
     // Sold worldwide in dollars and in pounds: a card each, told apart.
-    const pounds = page.locator('[data-testid="explore-merchant-row"][data-gift-key^="fixture barcode"]').filter({ hasText: "GBP" });
-    await expect(page.locator('[data-testid="explore-merchant-row"][data-gift-key^="fixture barcode"]')).toHaveCount(2);
-    await expect(pounds).toHaveCount(1);
+    const pounds = page.locator('[data-testid="explore-merchant-row"][data-gift-key="fixture barcode#cardsrelay:GBP"]');
+    await expect(giftRow(page, "fixture barcode")).toContainText("Worldwide · USD");
+    await expect(pounds).toContainText("Worldwide");
+    await expect(pounds).not.toContainText("USD");
     await openGift(page, "fixture barcode");
     await page.getByTestId("gift-amount-2500").click();
     await expect(page.getByTestId("gift-summary")).toContainText("$24.83");
-    await openGift(page, (await pounds.getAttribute("data-gift-key"))!);
+    await openGift(page, "fixture barcode#cardsrelay:GBP");
     await page.getByTestId("gift-purchase-pane").getByLabel("Card value (GBP)").fill("30");
     await expect(page.getByTestId("gift-summary")).toContainText("£29.10");
 
@@ -123,7 +124,6 @@ for (const theme of THEMES) {
     await signInInline(page);
     await page.getByTestId("gift-quote-submit").click();
     await expect(page.getByTestId("gift-order-pane")).toContainText("£50.00");
-    await expect(page.getByTestId("gift-order-pane")).toContainText("£47.50");
     await pay(page);
     await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible();
     await expect(page.getByTestId("gift-order-pane")).toContainText("£50.00");
@@ -139,6 +139,28 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("gift-summary")).toContainText("€9.60");
   });
 }
+
+test("a new price for a card in pounds never opens the card of that name in dollars", async ({ page }) => {
+  await openCardsRelay(page, "light");
+  await pickCountry(page, "GB");
+  await openGift(page, "fixture barcode#cardsrelay:GBP");
+  await page.getByTestId("gift-custom-input").fill("30");
+  await page.getByTestId("gift-quote-submit").click();
+  await signInInline(page);
+  await page.getByTestId("gift-quote-submit").click();
+  await expect(page.getByRole("button", { name: "Continue to Pay" })).toBeVisible();
+  await page.evaluate(() => void (window.__dwFixture!.world.cardsrelayPriceChanged = true));
+  await page.getByRole("button", { name: "Refresh order" }).click();
+  await expect(page.getByTestId("cardsrelay-new-price")).toHaveText("Get a new price");
+  await page.getByTestId("cardsrelay-new-price").click();
+  await expect(page.getByTestId("gift-purchase-pane").getByLabel("Card value (GBP)")).toBeVisible();
+
+  await page.getByTestId("sidebar-explore").click();
+  await pickCountry(page, "US");
+  await openOrder(page, "cr-order-1");
+  await expect(page.getByTestId("gift-order-pane")).toContainText("£30.00");
+  await expect(page.getByTestId("cardsrelay-new-price")).toHaveText("Choose another store");
+});
 
 test("a card sold above face value says so before the quote", async ({ page }) => {
   await openCardsRelay(page, "light");

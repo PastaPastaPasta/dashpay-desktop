@@ -1298,7 +1298,8 @@ function CardsRelayOrderPane({
   const cents = details ? details.order.cents : preview?.cents ?? null;
   const merchantId = details?.order.merchantId;
   const matchedMerchant =
-    merchants.find((m) => m.cardsrelayOffers.some((o) => o.id === merchantId)) ?? (displayRawName ? findMerchantForOrder(displayRawName, merchants) : null);
+    merchants.find((m) => m.cardsrelayOffers.some((o) => o.id === merchantId)) ??
+    (displayRawName ? findMerchantForOrder(displayRawName, merchants.filter((m) => m.currency === (details?.order.currency ?? preview?.currency))) : null);
   const delayed = matchedMerchant?.cardsrelayOffers.some((o) => o.delayed) ?? false;
   const expiryNow = useExpiryClock(details?.order.expiresAt);
   const isExpiredUnpaid =
