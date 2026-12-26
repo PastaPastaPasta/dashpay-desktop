@@ -712,11 +712,13 @@ impl SyncTracker {
     }
 
     /// Forgets every reading (the chain data was deleted). Keeps the
-    /// running flag.
+    /// running flag, and the count of the checks: a number is given once.
     pub(crate) fn reset(&mut self) {
-        let running = self.running;
-        *self = Self::default();
-        self.running = running;
+        *self = Self {
+            running: self.running,
+            checks: self.checks,
+            ..Self::default()
+        };
     }
 
     /// The masternode-phase height a masternode count is due for: the
@@ -1438,6 +1440,11 @@ mod tests {
             Some(Some(Opening::Read)),
             "that it moved leaves what it does"
         );
+
+        tracker.check_ends();
+        tracker.reset();
+        tracker.check_begins();
+        assert!(tracker.check_number() > second, "nor after a reset");
     }
 
     /// A run that failed shows as one that is off, until it is started again.

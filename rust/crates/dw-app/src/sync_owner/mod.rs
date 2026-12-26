@@ -677,9 +677,8 @@ impl SyncOwner {
                 }
                 Next::Stop => {
                     let stopped = chain.stop().await;
-                    if stopped.is_ok() {
-                        self.stopped(number);
-                    }
+                    // Told, also where something else did not end in time.
+                    self.stopped(number);
                     stopped
                 }
                 Next::Hold { expected } => match chain.hold().await {
