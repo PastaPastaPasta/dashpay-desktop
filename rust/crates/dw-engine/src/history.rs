@@ -2366,6 +2366,7 @@ impl WalletHistory {
         entry.instant_locked = true;
         entry.abandoned = false;
         self.txs.insert(txid, entry);
+        self.bump_revision();
         self.own_outputs.insert(txid, own_outputs);
         self.fork_kept_locks.insert(txid);
         true

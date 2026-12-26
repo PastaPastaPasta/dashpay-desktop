@@ -697,9 +697,8 @@ pub(crate) struct CoinJoinRuntime {
     /// The wallet's coin mark (`EventHub::coin_mark`) each cached status
     /// was computed at.
     computed_at: Mutex<HashMap<WalletId, Option<CoinMark>>>,
-    /// Compact transaction views used to calculate CoinJoin rounds. The raw
-    /// history is large and immutable between coin marks, so status ticks
-    /// share this view instead of cloning the complete `TxEntry` map.
+    /// Compact transaction views for CoinJoin rounds, reused while the
+    /// wallet's history revision and owned scripts match.
     rounds_history: Mutex<HashMap<WalletId, CachedRoundsHistory>>,
     /// Eviction generations prevent an in-flight projection from being
     /// republished after a wallet closes or is removed.
@@ -1728,17 +1727,15 @@ impl NetworkSession {
                     compact_rounds_history(history, &owned)
                 });
             let txs = Arc::new(txs);
-            let still_current = projected_revision == self.hub.history.revision(&wallet_id)
-                && self
-                    .coinjoin
-                    .rounds_history_epoch
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .get(&wallet_id)
-                    .copied()
-                    .unwrap_or_default()
-                    == history_epoch;
-            if still_current {
+            let still_current = projected_revision == history_revision
+                && projected_revision == self.hub.history.revision(&wallet_id);
+            let epochs = self
+                .coinjoin
+                .rounds_history_epoch
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            if still_current && epochs.get(&wallet_id).copied().unwrap_or_default() == history_epoch
+            {
                 let mut cached = self
                     .coinjoin
                     .rounds_history
@@ -1751,10 +1748,7 @@ impl NetworkSession {
                     cached.insert(
                         wallet_id,
                         CachedRoundsHistory {
-                            key: CachedRoundsHistoryKey {
-                                history_revision: projected_revision,
-                                ..key
-                            },
+                            key,
                             txs: Arc::clone(&txs),
                             used,
                         },
@@ -5416,6 +5410,81 @@ mod unload_during_read_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn late_verified_lock_restores_a_forked_out_coinjoins_rounds() {
+        use crate::history::ForkRestorations;
+        use key_wallet::transaction_checking::BlockInfo;
+
+        let f = crate::platform::lease::session_tests::fixture(false);
+        let value = DENOMINATIONS[4];
+        let fixture_coin = f.credit_coinjoin(1, value);
+        let previous = OutPoint::new(Txid::from_byte_array([2; 32]), 0);
+        let session = &f.session;
+        f.engine.block_on(async {
+            let wallet = session.wallet(&f.wallet).await.unwrap();
+            let (coin, entry) = {
+                let mut state = wallet.state_mut().await;
+                let account = state
+                    .core_wallet
+                    .accounts
+                    .coinjoin_accounts
+                    .get_mut(&0)
+                    .unwrap();
+                let mut utxo = account.utxos.remove(&fixture_coin).unwrap();
+                let tx = Transaction {
+                    version: 2,
+                    lock_time: 0,
+                    input: vec![unsigned_input(previous)],
+                    output: vec![utxo.txout.clone()],
+                    special_transaction_payload: None,
+                };
+                let coin = OutPoint::new(tx.txid(), 0);
+                let own_inputs = BTreeMap::from([(0, (value, utxo.address.clone()))]);
+                utxo.outpoint = coin;
+                account.utxos.insert(coin, utxo);
+                let entry = TxEntry {
+                    tx,
+                    context: TransactionContext::InBlock(BlockInfo::new(2, f.chain.hash(2), 0)),
+                    instant_locked: false,
+                    first_seen: None,
+                    own_inputs,
+                    abandoned: false,
+                };
+                (coin, entry)
+            };
+            let history = &session.hub.history;
+            history.with_wallet(f.wallet, |h| h.txs.insert(coin.txid, entry));
+            assert_eq!(
+                history.truncate(
+                    f.wallet,
+                    1,
+                    &[coin.txid],
+                    &[],
+                    &[],
+                    ForkRestorations::Reported(&[])
+                ),
+                vec![coin.txid],
+            );
+            let rounds_of = |view: MixView| {
+                view.coins
+                    .into_iter()
+                    .find(|c| c.coin.utxo.outpoint == coin)
+                    .unwrap()
+                    .rounds
+            };
+            let mark = session.hub.coin_mark(&f.wallet);
+            assert_eq!(
+                rounds_of(session.read_mix_view(f.wallet).await.unwrap()),
+                rounds::ROUNDS_UNKNOWN_TX,
+            );
+            let (restored, _) =
+                history.note_instant_lock(&coin.txid, Some(&[previous]), |_| false, |_| false);
+            assert_eq!(restored, vec![f.wallet]);
+            assert_eq!(session.hub.coin_mark(&f.wallet), mark);
+            assert_eq!(rounds_of(session.read_mix_view(f.wallet).await.unwrap()), 0);
+        });
+    }
 
     /// Repeated status ticks reuse the compact rounds view. This keeps the
     /// once-a-second refresher from cloning every `TxEntry` in a long wallet

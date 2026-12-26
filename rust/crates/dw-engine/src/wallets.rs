@@ -494,8 +494,8 @@ impl NetworkSession {
             (this.platform)
                 .remove_from_manager(&this.leases, &live.manager, &live.appdb, id)
                 .await?;
-            this.clear_coinjoin_rounds_history(id);
             this.hub.forget_wallet(&id);
+            this.clear_coinjoin_rounds_history(id);
             this.coin_fences.forget(&id);
             this.platform.forget(&id);
             let (persister, appdb) = (Arc::clone(&live.persister), Arc::clone(&live.appdb));
