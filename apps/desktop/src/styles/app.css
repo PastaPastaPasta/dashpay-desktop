@@ -3593,12 +3593,13 @@ select.verbatim,
   text-overflow: ellipsis;
 }
 
-/* Pages and the remaining sheets that name something: a failed backup's wallet, an identity in Identities, a stuck
+/* Pages and the remaining sheets that name something: a failed backup's wallet, the one to restore, an identity in Identities, a stuck
    registration in Repair, an app's host in Connected apps, a merchant's host on the Pay page, an app's document
    types and its own name in App Connect, a name typed into Transfer, a saved link's title, a contact in a cancel,
    a masternode or a share's participant. A line that runs past its box breaks inside the name; one that
    fits is drawn as before. */
 [data-testid="settings-backup-failed"] .verbatim,
+[data-testid="restore-file-kind"],
 .identity-row-title,
 [data-testid="repair-stuck"] li > span,
 .connected-app-returns,
